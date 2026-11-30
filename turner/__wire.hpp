@@ -8,6 +8,7 @@
 
 #include <pal/packed_struct.hpp>
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -53,6 +54,21 @@ constexpr size_t align_up (size_t size, size_t alignment) noexcept
 	return (size + alignment - 1) & ~(alignment - 1);
 }
 
+constexpr size_t padding (size_t size, size_t alignment) noexcept
+{
+	return align_up(size, alignment) - size;
+}
+
+inline std::span<std::byte> frame_around (
+	std::span<std::byte> buffer,
+	std::span<const std::byte> payload,
+	size_t headroom,
+	size_t tailroom) noexcept
+{
+	const auto offset = static_cast<size_t>(payload.data() - buffer.data());
+	return buffer.subspan(offset - headroom, headroom + payload.size() + tailroom);
+}
+
 inline bool matches_at (
 	std::span<const std::byte> bytes,
 	size_t offset,
@@ -67,10 +83,8 @@ inline bool matches_at (
 	return std::ranges::equal(present.first(size), expected.first(size));
 }
 
-inline size_t offset_of (std::span<const std::byte> part, std::span<const std::byte> whole) noexcept
-{
-	return static_cast<size_t>(part.data() - whole.data());
-}
+template <uint8_t... Byte>
+inline constexpr std::array<std::byte, sizeof...(Byte)> bytes{std::byte{Byte}...};
 
 template <typename Protocol>
 constexpr size_t attributes_offset = (std::max)(

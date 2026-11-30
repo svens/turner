@@ -50,11 +50,11 @@ constexpr uint16_t mturn_channel_id = 0xff10;
 constexpr size_t mturn_session_id_size = msturn::mturn_session_id::extent;
 constexpr unsigned frame_kind_shift = 8;
 
-constexpr auto pseudo_tls_hello_start = __msturn::bytes<
+constexpr auto pseudo_tls_hello_start = __wire::bytes<
 	0x16, 0x03, 0x01, 0x00, 0x2d, 0x01, 0x00, 0x00, 0x29, 0x03, 0x01
 >;
 constexpr size_t pseudo_tls_hello_end_offset = 43;
-constexpr auto pseudo_tls_hello_end = __msturn::bytes<0x00, 0x00, 0x02, 0x00, 0x18, 0x01, 0x00>;
+constexpr auto pseudo_tls_hello_end = __wire::bytes<0x00, 0x00, 0x02, 0x00, 0x18, 0x01, 0x00>;
 
 static_assert(pseudo_tls_hello_end_offset + pseudo_tls_hello_end.size() == msturn::pseudo_tls_client_hello_size);
 
@@ -82,11 +82,11 @@ void update_padded (__integrity::hmac &key, std::span<const std::byte> covered) 
 {
 	static constexpr std::array<std::byte, message_integrity.hmac_input_alignment> zeros{};
 	key.update(covered);
-	key.update(
-		std::span{zeros}.first(
-			__wire::align_up(covered.size(), message_integrity.hmac_input_alignment) - covered.size()
-		)
-	);
+	const auto padding = __wire::align_up(covered.size(), message_integrity.hmac_input_alignment) - covered.size();
+	if (padding != 0)
+	{
+		key.update(std::span{zeros}.first(padding));
+	}
 }
 
 } // namespace
@@ -134,20 +134,14 @@ void msturn::integrity_type::write (
 
 pal::result<msturn::integrity_key> msturn::sha1_key (const integrity_credentials &credentials) noexcept
 {
-	return __integrity::md5_key(credentials).and_then([](const auto &key) noexcept
-	{
-		return integrity_key::sha1(key);
-	});
+	return __integrity::md5_sha1_key<msturn>(credentials);
 }
 
 pal::result<msturn::integrity_key> msturn::sha256_key (const integrity_credentials &credentials) noexcept
 {
 	using hmac = pal::crypto::sha256_hmac;
-	static constexpr std::array prefix
-	{
-		std::byte{0x01}, std::byte{'T'}, std::byte{'U'}, std::byte{'R'}, std::byte{'N'}, std::byte{0x00},
-	};
-	static constexpr std::array suffix{std::byte{0x00}, std::byte{0x00}, std::byte{0x01}, std::byte{0x00}};
+	static constexpr auto prefix = __wire::bytes<0x01, 'T', 'U', 'R', 'N', 0x00>;
+	static constexpr auto suffix = __wire::bytes<0x00, 0x00, 0x01, 0x00>;
 
 	return hmac::one_shot(credentials.nonce.bytes(), credentials.password.bytes())
 		.and_then([&](const auto &initial_key) noexcept
@@ -217,13 +211,10 @@ pal::result<msturn::frame> msturn::parse_frame (std::span<const std::byte> buffe
 
 std::span<const std::byte> msturn::make_frame (
 	std::span<std::byte> buffer,
-	std::span<const std::byte> payload,
-	frame_kind kind) noexcept
+	frame_kind kind,
+	std::span<const std::byte> payload) noexcept
 {
-	const auto result = buffer.subspan(
-		__wire::offset_of(payload, buffer) - frame_header_size,
-		frame_header_size + payload.size()
-	);
+	const auto result = __wire::frame_around(buffer, payload, frame_header_size, 0);
 	__wire::type_and_length::write(
 		result,
 		static_cast<uint16_t>(std::to_underlying(kind) << frame_kind_shift),
@@ -262,16 +253,13 @@ pal::result<msturn::mturn_data> msturn::parse_mturn_data (std::span<const std::b
 
 std::span<const std::byte> msturn::make_mturn_data (
 	std::span<std::byte> buffer,
-	std::span<const std::byte> payload,
-	mturn_session_id session_id) noexcept
+	mturn_session_id session_id,
+	std::span<const std::byte> payload) noexcept
 {
 	std::array<std::byte, mturn_session_id_size> id{};
 	std::ranges::copy(session_id, id.begin());
 
-	const auto packet = buffer.subspan(
-		__wire::offset_of(payload, buffer) - mturn_header_size,
-		mturn_header_size + payload.size()
-	);
+	const auto packet = __wire::frame_around(buffer, payload, mturn_header_size, 0);
 	__wire::type_and_length::write(packet, mturn_channel_id, mturn_session_id_size + payload.size());
 	std::ranges::copy(id, packet.subspan<attribute_header_size, mturn_session_id_size>().begin());
 	return packet;
@@ -279,31 +267,16 @@ std::span<const std::byte> msturn::make_mturn_data (
 
 std::span<const std::byte> msturn::make_data_indication (
 	std::span<std::byte> buffer,
-	std::span<const std::byte> payload,
+	const transaction_id &id,
 	const transport_address &peer,
-	const transaction_id &id) noexcept
+	std::span<const std::byte> payload) noexcept
 {
-	using peer_attribute = decltype(remote_address);
-	using peer_value = peer_attribute::value_type;
-
-	constexpr auto attributes_offset = __wire::attributes_offset<msturn>;
-	const auto peer_size = peer_value::size(peer);
-	const auto prefix_size = attributes_offset + attribute_header_size + peer_size + attribute_header_size;
-	const auto message = buffer.subspan(
-		__wire::offset_of(payload, buffer) - prefix_size,
-		prefix_size + payload.size()
+	return __writer::make_data_indication<msturn, decltype(remote_address), decltype(data)>(
+		buffer,
+		id,
+		peer,
+		payload
 	);
-
-	__writer::write_header<msturn>(message, data_indication.type, id);
-	__wire::type_and_length::write(message, data_indication.type, message.size() - header_size);
-
-	const auto attributes = message.subspan(attributes_offset);
-	__wire::type_and_length::write(attributes, peer_attribute::type, peer_size);
-	peer_value::write(message, attributes.subspan(attribute_header_size, peer_size), peer);
-
-	const auto data_attribute = attributes.subspan(attribute_header_size + peer_size);
-	__wire::type_and_length::write(data_attribute, decltype(data)::type, payload.size());
-	return message;
 }
 
 pal::result<parsed_message<msturn>> msturn::parse (std::span<std::byte> buffer, size_t received) noexcept

@@ -43,6 +43,12 @@ const typename Protocol::transaction_id &transaction_id (std::span<std::byte> bu
 	return pal::packed_as<id_type>(buffer.subspan<Protocol::transaction_id_offset, sizeof(id_type)>());
 }
 
+template <typename Protocol>
+size_t message_size (std::span<const std::byte> buffer) noexcept
+{
+	return Protocol::header_size + __wire::type_and_length::read(buffer).length;
+}
+
 template <typename Request, message_class Class>
 using response_writer = basic_message_writer<
 	message_type<typename Request::protocol_type, Request::method, Class, Request::classes>
@@ -76,32 +82,28 @@ template <typename... Attribute, typename Attributes, size_t... I>
 	Attributes attributes,
 	std::index_sequence<I...>) noexcept
 {
-	using types = std::tuple<Attribute...>;
-
-	typename list_values<attribute_list<Attribute...>>::type values{
-		(static_cast<void>(I), make_unexpected(errc::attribute_not_found))...
-	};
+	const auto not_found = make_unexpected(errc::attribute_not_found);
+	typename list_values<attribute_list<Attribute...>>::type values{(static_cast<void>(I), not_found)...};
 	bool seen[sizeof...(I)]{};
 	size_t remaining = sizeof...(I);
 
 	for (const auto attribute: attributes)
 	{
-		const auto read_first = [&]<size_t N>(std::integral_constant<size_t, N>) noexcept
+		const auto read_first = [&]<size_t N, typename A>() noexcept
 		{
-			using type = std::tuple_element_t<N, types>;
-			if (attribute.type != type::type)
+			if (attribute.type != A::type)
 			{
 				return false;
 			}
 			if (!seen[N])
 			{
 				seen[N] = true;
-				std::get<N>(values) = read_value<typename type::value_type>(message, attribute.value);
+				std::get<N>(values) = read_value<typename A::value_type>(message, attribute.value);
 				--remaining;
 			}
 			return true;
 		};
-		static_cast<void>((read_first(std::integral_constant<size_t, I>{}) || ...));
+		static_cast<void>((read_first.template operator()<I, Attribute>() || ...));
 		if (remaining == 0)
 		{
 			break;
@@ -228,9 +230,8 @@ public:
 	/// of attributes.
 	[[nodiscard]] std::ranges::subrange<wire_attribute_iterator> wire_attributes () const noexcept
 	{
-		const auto bytes = buffer_.first(protocol_type::header_size + attributes_end_)
+		const std::span<const std::byte> attributes = buffer_.first(protocol_type::header_size + attributes_end_)
 			.subspan(__wire::attributes_offset<protocol_type>);
-		const std::span<const std::byte> attributes = bytes;
 		return {wire_attribute_iterator{attributes}, wire_attribute_iterator{attributes.last(0)}};
 	}
 
@@ -388,7 +389,7 @@ private:
 
 	[[nodiscard]] std::span<const std::byte> message () const noexcept
 	{
-		return buffer_.first(protocol_type::header_size + __wire::type_and_length::read(buffer_).length);
+		return buffer_.first(__reader::message_size<protocol_type>(buffer_));
 	}
 
 	template <typename>
@@ -411,7 +412,7 @@ public:
 	/// Return message size in bytes, header included
 	[[nodiscard]] size_t size () const noexcept
 	{
-		return Protocol::header_size + __wire::type_and_length::read(buffer_).length;
+		return __reader::message_size<Protocol>(buffer_);
 	}
 
 	/// Return message type as it appears in message header (host byte order)

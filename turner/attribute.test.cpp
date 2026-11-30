@@ -95,15 +95,15 @@ static_assert(declared_as<turner::stun::error_code, turner::stun, turner::error_
 static_assert(declared_as<turner::stun::unknown_attributes, turner::stun, turner::unknown_attributes_value>);
 static_assert(declared_as<turner::stun::realm, turner::stun, turner::string_value<763>>);
 static_assert(declared_as<turner::stun::nonce, turner::stun, turner::string_value<763>>);
-static_assert(declared_as<turner::stun::password_algorithm, turner::stun, turner::password_algorithm_value>);
+static_assert(declared_as<turner::stun::password_algorithm, turner::stun, turner::stun::password_algorithm_value>);
 static_assert(declared_as<turner::stun::userhash, turner::stun, turner::bytes_value<32>>);
 static_assert(declared_as<turner::stun::xor_mapped_address, turner::stun, turner::xor_endpoint_value>);
-static_assert(declared_as<turner::stun::password_algorithms, turner::stun, turner::password_algorithms_value>);
+static_assert(declared_as<turner::stun::password_algorithms, turner::stun, turner::stun::password_algorithms_value>);
 static_assert(declared_as<turner::stun::alternate_domain, turner::stun, turner::string_value<255>>);
 static_assert(declared_as<turner::stun::software, turner::stun, turner::string_value<763>>);
 static_assert(declared_as<turner::stun::alternate_server, turner::stun, turner::endpoint_value>);
 static_assert(declared_as<turner::turn::username, turner::stun, turner::string_value<508>>);
-static_assert(declared_as<turner::turn::channel_number, turner::turn, turner::channel_number_value>);
+static_assert(declared_as<turner::turn::channel_number, turner::turn, turner::turn::channel_number_value>);
 static_assert(declared_as<turner::turn::lifetime, turner::turn, turner::seconds_value>);
 static_assert(declared_as<turner::turn::xor_peer_address, turner::turn, turner::xor_endpoint_value>);
 static_assert(declared_as<turner::turn::data, turner::turn, turner::bytes_value<>>);
@@ -112,7 +112,7 @@ static_assert(declared_as<turner::turn::requested_address_family, turner::turn, 
 static_assert(declared_as<turner::turn::requested_transport, turner::turn, turner::transport_protocol_value>);
 static_assert(declared_as<turner::turn::dont_fragment, turner::turn, turner::flag_value>);
 static_assert(declared_as<turner::turn::additional_address_family, turner::turn, turner::address_family_value>);
-static_assert(declared_as<turner::turn::address_error_code, turner::turn, turner::address_error_code_value>);
+static_assert(declared_as<turner::turn::address_error_code, turner::turn, turner::turn::address_error_code_value>);
 static_assert(declared_as<turner::msturn::mapped_address, turner::msturn, turner::endpoint_value>);
 static_assert(declared_as<turner::msturn::username, turner::msturn, turner::string_value<>>);
 static_assert(declared_as<turner::msturn::error_code, turner::msturn, turner::msturn::error_code_value>);

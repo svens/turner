@@ -20,24 +20,17 @@ namespace
 
 using __wire::attribute_header_size;
 
-constexpr uint8_t first_channel_first_byte = channel_number_value::first >> 8;
-constexpr uint8_t last_channel_first_byte = channel_number_value::last >> 8;
-
-void zero_padding (std::span<std::byte> padding) noexcept
-{
-	std::ranges::fill(padding, std::byte{});
-}
+constexpr uint8_t first_channel_first_byte = turn::channel_number_value::first >> 8;
+constexpr uint8_t last_channel_first_byte = turn::channel_number_value::last >> 8;
 
 } // namespace
 
 pal::result<parsed_message<turn>> turn::parse (std::span<std::byte> buffer, size_t received) noexcept
 {
-	const auto attributes_end = __stun::parse(buffer, received);
-	if (!attributes_end)
+	return __stun::parse(buffer, received).transform([&](uint16_t attributes_end) noexcept
 	{
-		return pal::unexpected{attributes_end.error()};
-	}
-	return parsed_message<turn>{buffer, *attributes_end};
+		return parsed_message<turn>{buffer, attributes_end};
+	});
 }
 
 content turn::peek (std::span<const std::byte> bytes) noexcept
@@ -94,47 +87,28 @@ pal::result<turn::channel_data> turn::parse_channel_data (
 
 std::span<const std::byte> turn::make_channel_data (
 	std::span<std::byte> buffer,
-	std::span<const std::byte> payload,
-	uint16_t channel) noexcept
+	uint16_t channel,
+	std::span<const std::byte> payload) noexcept
 {
-	const auto unpadded_size = attribute_header_size + payload.size();
-	const auto frame = buffer.subspan(
-		__wire::offset_of(payload, buffer) - attribute_header_size,
-		__wire::align_up(unpadded_size, attribute_alignment)
-	);
+	const auto padding = __wire::padding(payload.size(), attribute_alignment);
+	const auto frame = __wire::frame_around(buffer, payload, attribute_header_size, padding);
 	__wire::type_and_length::write(frame, channel, payload.size());
-	zero_padding(frame.subspan(unpadded_size));
+	std::ranges::fill(frame.last(padding), std::byte{});
 	return frame;
 }
 
 std::span<const std::byte> turn::make_data_indication (
 	std::span<std::byte> buffer,
-	std::span<const std::byte> payload,
+	const transaction_id &id,
 	const transport_address &peer,
-	const transaction_id &id) noexcept
+	std::span<const std::byte> payload) noexcept
 {
-	using peer_attribute = decltype(xor_peer_address);
-	using peer_value = peer_attribute::value_type;
-
-	const auto peer_size = peer_value::size(peer);
-	const auto prefix_size = attribute_header_size + peer_size + attribute_header_size;
-	const auto length = prefix_size + __wire::align_up(payload.size(), attribute_alignment);
-	const auto frame = buffer.subspan(
-		__wire::offset_of(payload, buffer) - header_size - prefix_size,
-		header_size + length
+	return __writer::make_data_indication<turn, decltype(xor_peer_address), decltype(data)>(
+		buffer,
+		id,
+		peer,
+		payload
 	);
-
-	__writer::write_header<turn>(frame, data_indication.type, id);
-	__wire::type_and_length::write(frame, data_indication.type, length);
-
-	const auto attributes = frame.subspan(header_size);
-	__wire::type_and_length::write(attributes, peer_attribute::type, peer_size);
-	peer_value::write(frame, attributes.subspan(attribute_header_size, peer_size), peer);
-
-	const auto data_attribute = attributes.subspan(attribute_header_size + peer_size);
-	__wire::type_and_length::write(data_attribute, decltype(data)::type, payload.size());
-	zero_padding(data_attribute.subspan(attribute_header_size + payload.size()));
-	return frame;
 }
 
 } // namespace turner

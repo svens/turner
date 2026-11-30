@@ -350,26 +350,26 @@ struct ipv6_endpoint
 
 struct password_algorithm
 {
-	using value_type = turner::password_algorithm_value;
-	using native_type = turner::password_algorithm;
+	using value_type = turner::stun::password_algorithm_value;
+	using native_type = turner::stun::password_algorithm_id;
 	static constexpr size_t min_size = 4;
 	static constexpr size_t max_size = 4;
 
 	static constexpr sample<value_type> samples[] =
 	{
-		{"00010000", turner::password_algorithm::md5},
-		{"00020000", turner::password_algorithm::sha256},
+		{"00010000", native_type::md5},
+		{"00020000", native_type::sha256},
 	};
 };
 
 struct password_algorithms
 {
-	using value_type = turner::password_algorithms_value;
-	using native_type = turner::password_algorithms;
+	using value_type = turner::stun::password_algorithms_value;
+	using native_type = turner::stun::password_algorithm_list;
 	static constexpr size_t min_size = 4;
 	static constexpr size_t max_size = 16;
 
-	using algorithm = turner::password_algorithm;
+	using algorithm = turner::stun::password_algorithm_id;
 
 	static constexpr sample<value_type> samples[] =
 	{
@@ -381,7 +381,7 @@ struct password_algorithms
 
 struct channel_number
 {
-	using value_type = turner::channel_number_value;
+	using value_type = turner::turn::channel_number_value;
 	using native_type = uint16_t;
 	static constexpr size_t min_size = 4;
 	static constexpr size_t max_size = 4;
@@ -395,8 +395,8 @@ struct channel_number
 
 struct address_error_code
 {
-	using value_type = turner::address_error_code_value;
-	using native_type = turner::address_error;
+	using value_type = turner::turn::address_error_code_value;
+	using native_type = turner::turn::address_error;
 	static constexpr size_t min_size = 4;
 	static constexpr size_t max_size = 4 + 763;
 
@@ -509,7 +509,7 @@ bool same (const turner::protocol_error &a, const turner::protocol_error &b)
 	return a.code == b.code && a.reason == b.reason;
 }
 
-bool same (const turner::address_error &a, const turner::address_error &b)
+bool same (const turner::turn::address_error &a, const turner::turn::address_error &b)
 {
 	return a.family == b.family && same(a.error, b.error);
 }
@@ -848,7 +848,7 @@ TEST_CASE("value")
 		const auto hex = GENERATE("00000000"sv, "00030000"sv, "00010004"sv, "00020001"sv);
 		CAPTURE(hex);
 		const auto wire = turner_test::to_bytes(hex);
-		CHECK(turner::password_algorithm_value::read(no_message, wire)
+		CHECK(turner::stun::password_algorithm_value::read(no_message, wire)
 			==
 			turner::make_unexpected(turner::errc::unexpected_attribute_value)
 		);
@@ -857,12 +857,12 @@ TEST_CASE("value")
 	SECTION("password algorithms: read rejects parameters or partial entry")
 	{
 		const auto parameters = turner_test::to_bytes("00020000" "00010004");
-		CHECK(turner::password_algorithms_value::read(no_message, parameters)
+		CHECK(turner::stun::password_algorithms_value::read(no_message, parameters)
 			==
 			turner::make_unexpected(turner::errc::unexpected_attribute_value)
 		);
 		const auto partial = turner_test::to_bytes("00020000" "0001");
-		CHECK(turner::password_algorithms_value::read(no_message, partial)
+		CHECK(turner::stun::password_algorithms_value::read(no_message, partial)
 			==
 			turner::make_unexpected(turner::errc::unexpected_attribute_length)
 		);
@@ -870,10 +870,11 @@ TEST_CASE("value")
 
 	SECTION("password algorithms: construction limited to capacity")
 	{
-		using algorithm = turner::password_algorithm;
-		static_assert(std::constructible_from<turner::password_algorithms, const algorithm (&)[4]>);
-		static_assert(!std::constructible_from<turner::password_algorithms, const algorithm (&)[5]>);
-		static_assert(!std::is_default_constructible_v<turner::password_algorithms>);
+		using algorithm = turner::stun::password_algorithm_id;
+		using list = turner::stun::password_algorithm_list;
+		static_assert(std::constructible_from<list, const algorithm (&)[4]>);
+		static_assert(!std::constructible_from<list, const algorithm (&)[5]>);
+		static_assert(!std::is_default_constructible_v<list>);
 	}
 
 	SECTION("channel number: read rejects number out of range")
@@ -881,7 +882,7 @@ TEST_CASE("value")
 		const auto hex = GENERATE("00000000"sv, "3fff0000"sv, "50000000"sv, "ffff0000"sv);
 		CAPTURE(hex);
 		const auto wire = turner_test::to_bytes(hex);
-		CHECK(turner::channel_number_value::read(no_message, wire)
+		CHECK(turner::turn::channel_number_value::read(no_message, wire)
 			==
 			turner::make_unexpected(turner::errc::unexpected_attribute_value)
 		);
@@ -890,7 +891,7 @@ TEST_CASE("value")
 	SECTION("channel number: read ignores reserved bytes")
 	{
 		const auto wire = turner_test::to_bytes("4000ffff");
-		CHECK(turner::channel_number_value::read(no_message, wire) == 0x4000);
+		CHECK(turner::turn::channel_number_value::read(no_message, wire) == 0x4000);
 	}
 
 	SECTION("address error code: read rejects invalid family or code")
@@ -898,7 +899,7 @@ TEST_CASE("value")
 		const auto hex = GENERATE("00000428"sv, "03000428"sv, "01000228"sv, "01000464"sv);
 		CAPTURE(hex);
 		const auto wire = turner_test::to_bytes(hex);
-		CHECK(turner::address_error_code_value::read(no_message, wire)
+		CHECK(turner::turn::address_error_code_value::read(no_message, wire)
 			==
 			turner::make_unexpected(turner::errc::unexpected_attribute_value)
 		);
@@ -907,7 +908,7 @@ TEST_CASE("value")
 	SECTION("address error code: read ignores reserved bits")
 	{
 		const auto wire = turner_test::to_bytes("02fffd08");
-		const auto value = turner::address_error_code_value::read(no_message, wire);
+		const auto value = turner::turn::address_error_code_value::read(no_message, wire);
 		REQUIRE(value);
 		CHECK(same(*value, {turner::address_family::v6, {turner::protocol_errc::insufficient_capacity, ""}}));
 	}

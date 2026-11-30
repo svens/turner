@@ -29,6 +29,12 @@ constexpr message_class operator| (message_class a, message_class b) noexcept
 	return static_cast<message_class>(std::to_underlying(a) | std::to_underlying(b));
 }
 
+template <typename Protocol, uint16_t Method, message_class Class, message_class Classes>
+struct message_type;
+
+template <typename Protocol, uint16_t Method, message_class Classes>
+struct method_type;
+
 namespace __method
 {
 
@@ -76,38 +82,6 @@ constexpr uint16_t interleave (uint16_t method, message_class c) noexcept
 
 template <typename Protocol, uint16_t Method, message_class Class>
 constexpr uint16_t wire_type = interleave(Method, Class);
-
-} // namespace __method
-
-/**
- * Single message of \a Protocol method \a Method: the one with class \a Class out of the method's
- * supported \a Classes.
- */
-template <typename Protocol, uint16_t Method, message_class Class, message_class Classes>
-struct message_type
-{
-	static_assert(
-		__method::is_valid(Method, Classes),
-		"Method must fit into 12 bits; Classes must have request or indication, and request if it has responses"
-	);
-	static_assert(std::has_single_bit(std::to_underlying(Class)), "Class must name single message class");
-	static_assert(__method::has(Classes, Class), "method does not support Class");
-
-	/// Protocol that defines the message
-	using protocol_type = Protocol;
-
-	/// Method number
-	static constexpr uint16_t method = Method;
-
-	/// Message type as it appears in message header (host byte order)
-	static constexpr uint16_t type = __method::wire_type<Protocol, Method, Class>;
-
-	/// Set of message classes the method supports
-	static constexpr message_class classes = Classes;
-};
-
-namespace __method
-{
 
 template <typename Protocol, uint16_t Method, message_class Classes, bool = has(Classes, message_class::request)>
 struct with_request
@@ -159,7 +133,57 @@ struct with_type<Protocol, Method, Classes, true>
 	static constexpr uint16_t type = message_type<Protocol, Method, initiating(Classes), Classes>::type;
 };
 
+template <typename T>
+struct message_of
+{ };
+
+template <typename Protocol, uint16_t Method, message_class Class, message_class Classes>
+struct message_of<message_type<Protocol, Method, Class, Classes>>
+{
+	using type = message_type<Protocol, Method, Class, Classes>;
+};
+
+template <typename Protocol, uint16_t Method, message_class Classes>
+	requires(has_single_initiating(Classes))
+struct message_of<method_type<Protocol, Method, Classes>>
+{
+	using type = message_type<Protocol, Method, initiating(Classes), Classes>;
+};
+
+template <typename T>
+constexpr message_class class_of{};
+
+template <typename Protocol, uint16_t Method, message_class Class, message_class Classes>
+constexpr message_class class_of<message_type<Protocol, Method, Class, Classes>> = Class;
+
 } // namespace __method
+
+/**
+ * Single message of \a Protocol method \a Method: the one with class \a Class out of the method's
+ * supported \a Classes.
+ */
+template <typename Protocol, uint16_t Method, message_class Class, message_class Classes>
+struct message_type
+{
+	static_assert(
+		__method::is_valid(Method, Classes),
+		"Method must fit into 12 bits; Classes must have request or indication, and request if it has responses"
+	);
+	static_assert(std::has_single_bit(std::to_underlying(Class)), "Class must name single message class");
+	static_assert(__method::has(Classes, Class), "method does not support Class");
+
+	/// Protocol that defines the message
+	using protocol_type = Protocol;
+
+	/// Method number
+	static constexpr uint16_t method = Method;
+
+	/// Message type as it appears in message header (host byte order)
+	static constexpr uint16_t type = __method::wire_type<Protocol, Method, Class>;
+
+	/// Set of message classes the method supports
+	static constexpr message_class classes = Classes;
+};
 
 /**
  * \a Protocol method \a Method supporting message \a Classes.
@@ -202,34 +226,6 @@ constexpr auto request = method<Protocol, Method, message_class::request_respons
 /// \a Protocol method \a Method with indication only
 template <typename Protocol, uint16_t Method>
 constexpr auto indication = method<Protocol, Method, message_class::indication>;
-
-namespace __method
-{
-
-template <typename T>
-struct message_of
-{ };
-
-template <typename Protocol, uint16_t Method, message_class Class, message_class Classes>
-struct message_of<message_type<Protocol, Method, Class, Classes>>
-{
-	using type = message_type<Protocol, Method, Class, Classes>;
-};
-
-template <typename Protocol, uint16_t Method, message_class Classes>
-	requires(has_single_initiating(Classes))
-struct message_of<method_type<Protocol, Method, Classes>>
-{
-	using type = message_type<Protocol, Method, initiating(Classes), Classes>;
-};
-
-template <typename T>
-constexpr message_class class_of{};
-
-template <typename Protocol, uint16_t Method, message_class Class, message_class Classes>
-constexpr message_class class_of<message_type<Protocol, Method, Class, Classes>> = Class;
-
-} // namespace __method
 
 /**
  * Message that entity \a T denotes: \a T itself if it is message_type, or the initiating message if

@@ -30,15 +30,53 @@ template <typename Protocol>
 void write_header (
 	std::span<std::byte> message,
 	uint16_t type,
+	size_t length,
 	const typename Protocol::transaction_id &transaction_id) noexcept
 {
-	using id_type = typename Protocol::transaction_id;
-	__wire::type_and_length::write(message, type, 0);
+	__wire::type_and_length::write(message, type, length);
 	std::ranges::copy(
 		Protocol::cookie,
 		message.subspan<Protocol::cookie_offset, Protocol::cookie.size()>().begin()
 	);
-	std::ranges::copy(transaction_id, message.subspan<Protocol::transaction_id_offset, sizeof(id_type)>().begin());
+	std::ranges::copy(
+		transaction_id,
+		message.subspan<Protocol::transaction_id_offset, sizeof(transaction_id)>().begin()
+	);
+}
+
+template <typename Protocol, typename PeerAttribute, typename DataAttribute>
+std::span<const std::byte> make_data_indication (
+	std::span<std::byte> buffer,
+	const typename Protocol::transaction_id &id,
+	const typename PeerAttribute::value_type::native_type &peer,
+	std::span<const std::byte> payload) noexcept
+{
+	using peer_value = typename PeerAttribute::value_type;
+	constexpr auto attributes_offset = __wire::attributes_offset<Protocol>;
+
+	const auto peer_size = peer_value::size(peer);
+	const auto prefix_size = attributes_offset
+		+ __wire::attribute_header_size
+		+ peer_size
+		+ __wire::attribute_header_size
+	;
+	const auto padding = __wire::padding(payload.size(), Protocol::attribute_alignment);
+	const auto message = __wire::frame_around(buffer, payload, prefix_size, padding);
+	write_header<Protocol>(
+		message,
+		Protocol::data_indication.type,
+		message.size() - Protocol::header_size,
+		id
+	);
+
+	const auto attributes = message.subspan(attributes_offset);
+	__wire::type_and_length::write(attributes, PeerAttribute::type, peer_size);
+	peer_value::write(message, attributes.subspan(__wire::attribute_header_size, peer_size), peer);
+
+	const auto data_attribute = attributes.subspan(__wire::attribute_header_size + peer_size);
+	__wire::type_and_length::write(data_attribute, DataAttribute::type, payload.size());
+	std::ranges::fill(message.last(padding), std::byte{});
+	return message;
 }
 
 } // namespace __writer
@@ -67,7 +105,7 @@ public:
 			return;
 		}
 		buffer_ = buffer.first((std::min)(buffer.size(), max_message_size));
-		__writer::write_header<protocol_type>(buffer_, Message::type, transaction_id);
+		__writer::write_header<protocol_type>(buffer_, Message::type, 0, transaction_id);
 	}
 
 	/// Append attribute with \a value, which must not refer to bytes of the buffer. Fails with

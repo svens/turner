@@ -60,9 +60,6 @@ struct sequence_number
 
 static_assert(pal::packed_struct<sequence_number>);
 
-template <uint8_t... Byte>
-inline constexpr std::array<std::byte, sizeof...(Byte)> bytes{std::byte{Byte}...};
-
 } // namespace __msturn
 
 /**
@@ -85,26 +82,10 @@ struct msturn
 	static constexpr size_t cookie_offset = header_size;
 
 	/// Magic Cookie: attribute following message header, with its type and length fields
-	static constexpr std::array cookie =
-	{
-		std::byte{0x00}, std::byte{0x0f}, std::byte{0x00}, std::byte{0x04},
-		std::byte{0x72}, std::byte{0xc6}, std::byte{0x4b}, std::byte{0xc6},
-	};
+	static constexpr auto cookie = __wire::bytes<0x00, 0x0f, 0x00, 0x04, 0x72, 0xc6, 0x4b, 0xc6>;
 
 	/// Attribute padding boundary
 	static constexpr size_t attribute_alignment = 1;
-
-	/// Allocate
-	static constexpr auto allocate = request<msturn, 0x003>;
-
-	/// Send Request: request without responses
-	static constexpr auto send_request = method<msturn, 0x004, message_class::request>;
-
-	/// Data Indication
-	static constexpr auto data_indication = indication<msturn, 0x005>;
-
-	/// Set Active Destination
-	static constexpr auto set_active_destination = request<msturn, 0x006>;
 
 	/// Error code as turner::error_code_value with reason of any length. On write, reason is padded with spaces
 	/// to multiple of 4 bytes; on read, reason is returned as is, padding included.
@@ -214,40 +195,7 @@ struct msturn
 
 	/// TURN protocol version as 32-bit unsigned integer. Every value is read successfully, including versions
 	/// not listed in \ref protocol_version.
-	struct protocol_version_value
-	{
-		/// Native value type
-		using native_type = protocol_version;
-
-		/// Minimum value size on wire
-		static constexpr size_t min_size = sizeof(native_type);
-
-		/// Maximum value size on wire
-		static constexpr size_t max_size = sizeof(native_type);
-
-		/// Return size of \a native on wire
-		[[nodiscard]] static size_t size (const native_type &) noexcept
-		{
-			return max_size;
-		}
-
-		/// Read native value from \a value
-		[[nodiscard]] static pal::result<native_type> read (
-			std::span<const std::byte>,
-			std::span<const std::byte> value) noexcept
-		{
-			return pal::packed_as<pal::big_endian<native_type>>(value.first<max_size>()).value();
-		}
-
-		/// Write \a native into \a value
-		static void write (
-			std::span<const std::byte>,
-			std::span<std::byte> value,
-			const native_type &native) noexcept
-		{
-			pal::packed_as<pal::big_endian<native_type>>(value.first<max_size>()) = native;
-		}
-	};
+	using protocol_version_value = integer_value<protocol_version>;
 
 	/// Type of data stream
 	enum class stream_type: uint16_t
@@ -391,6 +339,18 @@ struct msturn
 		/// Minimum value size on wire
 		static constexpr size_t min_size = endpoint_value::max_size;
 	};
+
+	/// Allocate
+	static constexpr auto allocate = request<msturn, 0x003>;
+
+	/// Send Request: request without responses
+	static constexpr auto send_request = method<msturn, 0x004, message_class::request>;
+
+	/// Data Indication
+	static constexpr auto data_indication = indication<msturn, 0x005>;
+
+	/// Set Active Destination
+	static constexpr auto set_active_destination = request<msturn, 0x006>;
 
 	/// Mapped Address
 	/// \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn/735464a2-28e3-423f-8b65-19dd4b4dbc52
@@ -543,7 +503,7 @@ struct msturn
 	/// Pseudo-TLS record with ServerHello and ServerHelloDone, the reply to pseudo-TLS ClientHello. It is not
 	/// framed. Time and random value are constant, while specification says server should send current time and
 	/// generated random value.
-	static constexpr auto pseudo_tls_server_hello = __msturn::bytes<
+	static constexpr auto pseudo_tls_server_hello = __wire::bytes<
 		0x16, 0x03, 0x01, 0x00, 0x4e, 0x02, 0x00, 0x00,
 		0x46, 0x03, 0x01, 0x94, 0x86, 0xbb, 0x57, 0x42,
 		0xb0, 0x78, 0xd8, 0xc6, 0x2a, 0x0b, 0x59, 0x0b,
@@ -643,8 +603,8 @@ struct msturn
 	/// \a buffer. These are not checked.
 	[[nodiscard]] static std::span<const std::byte> make_frame (
 		std::span<std::byte> buffer,
-		std::span<const std::byte> payload,
-		frame_kind kind
+		frame_kind kind,
+		std::span<const std::byte> payload
 	) noexcept;
 
 	/// Multiplexed TURN session ID: same type as value of \ref multiplexed_session_id. It refers to bytes it does
@@ -706,19 +666,19 @@ struct msturn
 	/// bytes before it in \a buffer. These are not checked. \a session_id may refer to those bytes.
 	[[nodiscard]] static std::span<const std::byte> make_mturn_data (
 		std::span<std::byte> buffer,
-		std::span<const std::byte> payload,
-		mturn_session_id session_id
+		mturn_session_id session_id,
+		std::span<const std::byte> payload
 	) noexcept;
 
-	/// Make Data Indication from \a peer with \a id around \a payload in \a buffer and return it. \a payload must
+	/// Make Data Indication with \a id from \a peer around \a payload in \a buffer and return it. \a payload must
 	/// refer to bytes of \a buffer, also when empty, be at most \ref max_payload bytes and have
-	/// \ref max_headroom - \ref frame_header_size bytes before it in \a buffer. \a peer and \a id must not refer to
+	/// \ref max_headroom - \ref frame_header_size bytes before it in \a buffer. \a id and \a peer must not refer to
 	/// bytes of \a buffer. These are not checked.
 	[[nodiscard]] static std::span<const std::byte> make_data_indication (
 		std::span<std::byte> buffer,
-		std::span<const std::byte> payload,
+		const transaction_id &id,
 		const transport_address &peer,
-		const transaction_id &id
+		std::span<const std::byte> payload
 	) noexcept;
 };
 

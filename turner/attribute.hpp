@@ -143,7 +143,6 @@ template <typename List>
 constexpr bool one_protocol = false;
 
 template <typename... Attribute>
-	requires(sizeof...(Attribute) > 0)
 constexpr bool one_protocol<attribute_list<Attribute...>> =
 	(std::derived_from<protocol_of<Attribute...>, typename Attribute::protocol_type> && ...);
 
@@ -151,7 +150,6 @@ template <typename List>
 constexpr bool distinct_types = false;
 
 template <typename... Attribute>
-	requires(sizeof...(Attribute) > 0)
 constexpr bool distinct_types<attribute_list<Attribute...>> = distinct<Attribute::type...>();
 
 template <typename... Attribute>

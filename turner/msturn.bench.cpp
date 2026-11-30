@@ -172,7 +172,7 @@ struct data_indication
 		constexpr size_t headroom = msturn::max_headroom - msturn::frame_header_size;
 		std::vector<std::byte> buffer(headroom + Size + msturn::max_tailroom);
 		const auto payload = std::span{buffer}.subspan(headroom, Size);
-		return owned(msturn::make_data_indication(buffer, payload, peer_address, msturn_id));
+		return owned(msturn::make_data_indication(buffer, msturn_id, peer_address, payload));
 	}
 };
 
@@ -264,7 +264,7 @@ TEST_CASE("msturn/tcp_allocate", "[!benchmark]")
 		.finish(key)
 	;
 	REQUIRE(allocate);
-	auto message = owned(msturn::make_frame(buffer, *allocate, msturn::frame_kind::control));
+	auto message = owned(msturn::make_frame(buffer, msturn::frame_kind::control, *allocate));
 
 	BENCHMARK("parse")
 	{
@@ -277,7 +277,7 @@ TEST_CASE("msturn/tcp_data", "[!benchmark]")
 {
 	std::vector<std::byte> buffer(msturn::frame_header_size + payload_size);
 	const auto payload = std::span{buffer}.subspan(msturn::frame_header_size);
-	const auto message = owned(msturn::make_frame(buffer, payload, msturn::frame_kind::data));
+	const auto message = owned(msturn::make_frame(buffer, msturn::frame_kind::data, payload));
 
 	BENCHMARK("parse")
 	{
@@ -290,7 +290,7 @@ TEMPLATE_TEST_CASE_SIG("msturn/mturn_data", "[!benchmark]", ((size_t Size), Size
 	constexpr std::array<std::byte, 8> session_id{};
 	std::vector<std::byte> buffer(msturn::mturn_header_size + Size);
 	const auto payload = std::span{buffer}.subspan(msturn::mturn_header_size);
-	const auto message = owned(msturn::make_mturn_data(buffer, payload, session_id));
+	const auto message = owned(msturn::make_mturn_data(buffer, session_id, payload));
 
 	BENCHMARK("parse")
 	{

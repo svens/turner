@@ -37,107 +37,6 @@ static_assert(pal::packed_struct<channel_number>);
 
 } // namespace __turn
 
-/// Channel number: 16-bit unsigned integer followed by two reserved bytes. Only numbers 0x4000 to 0x4fff are
-/// read successfully; reserved bytes are ignored on read and written as zero.
-struct channel_number_value
-{
-	/// Native value type
-	using native_type = uint16_t;
-
-	/// Minimum value size on wire
-	static constexpr size_t min_size = sizeof(__turn::channel_number);
-
-	/// Maximum value size on wire
-	static constexpr size_t max_size = sizeof(__turn::channel_number);
-
-	/// First valid channel number
-	static constexpr native_type first = 0x4000;
-
-	/// Last valid channel number
-	static constexpr native_type last = 0x4fff;
-
-	/// Return size of \a native on wire
-	[[nodiscard]] static size_t size (const native_type &) noexcept
-	{
-		return max_size;
-	}
-
-	/// Read native value from \a value
-	[[nodiscard]] static pal::result<native_type> read (
-		std::span<const std::byte>,
-		std::span<const std::byte> value) noexcept
-	{
-		const auto channel = pal::packed_as<__turn::channel_number>(value.first<max_size>()).channel.value();
-		if (first <= channel && channel <= last)
-		{
-			return channel;
-		}
-		return make_unexpected(errc::unexpected_attribute_value);
-	}
-
-	/// Write \a native into \a value. Channel number must be in range \ref first to \ref last.
-	static void write (std::span<const std::byte>, std::span<std::byte> value, const native_type &native) noexcept
-	{
-		pal::packed_as<__turn::channel_number>(value.first<max_size>()) = {.channel = native, .reserved = {}};
-	}
-};
-
-/// ADDRESS-ERROR-CODE attribute native value
-struct address_error
-{
-	/// Address family that was not allocated
-	address_family family;
-
-	/// Reason it was not allocated
-	protocol_error error;
-};
-
-/// Address family followed by error code laid out as error_code_value, with the address family in place of
-/// its first reserved byte
-struct address_error_code_value
-{
-	/// Native value type
-	using native_type = address_error;
-
-	/// Minimum value size on wire
-	static constexpr size_t min_size = error_code_value<>::min_size;
-
-	/// Maximum value size on wire
-	static constexpr size_t max_size = error_code_value<>::max_size;
-
-	/// Return size of \a native on wire
-	[[nodiscard]] static size_t size (const native_type &native) noexcept
-	{
-		return error_code_value<>::size(native.error);
-	}
-
-	/// Read native value from \a value
-	[[nodiscard]] static pal::result<native_type> read (
-		std::span<const std::byte> message,
-		std::span<const std::byte> value) noexcept
-	{
-		const auto family = address_family_value::read(message, value.first<address_family_value::max_size>());
-		return family.and_then([&](address_family valid) noexcept
-		{
-			const auto error = error_code_value<>::read(message, value);
-			return error.transform([valid](const protocol_error &code) noexcept
-			{
-				return native_type{.family = valid, .error = code};
-			});
-		});
-	}
-
-	/// Write \a native into \a value. Error code must be in range 300 to 699.
-	static void write (
-		std::span<const std::byte> message,
-		std::span<std::byte> value,
-		const native_type &native) noexcept
-	{
-		error_code_value<>::write(message, value, native.error);
-		value[0] = static_cast<std::byte>(native.family);
-	}
-};
-
 /**
  * TURN protocol
  *
@@ -145,6 +44,110 @@ struct address_error_code_value
  */
 struct turn: stun
 {
+	/// Channel number: 16-bit unsigned integer followed by two reserved bytes. Only numbers 0x4000 to 0x4fff are
+	/// read successfully; reserved bytes are ignored on read and written as zero.
+	struct channel_number_value
+	{
+		/// Native value type
+		using native_type = uint16_t;
+
+		/// Minimum value size on wire
+		static constexpr size_t min_size = sizeof(__turn::channel_number);
+
+		/// Maximum value size on wire
+		static constexpr size_t max_size = sizeof(__turn::channel_number);
+
+		/// First valid channel number
+		static constexpr native_type first = 0x4000;
+
+		/// Last valid channel number
+		static constexpr native_type last = 0x4fff;
+
+		/// Return size of \a native on wire
+		[[nodiscard]] static size_t size (const native_type &) noexcept
+		{
+			return max_size;
+		}
+
+		/// Read native value from \a value
+		[[nodiscard]] static pal::result<native_type> read (
+			std::span<const std::byte>,
+			std::span<const std::byte> value) noexcept
+		{
+			const auto channel = pal::packed_as<__turn::channel_number>(value.first<max_size>()).channel.value();
+			if (first <= channel && channel <= last)
+			{
+				return channel;
+			}
+			return make_unexpected(errc::unexpected_attribute_value);
+		}
+
+		/// Write \a native into \a value. Channel number must be in range \ref first to \ref last.
+		static void write (
+			std::span<const std::byte>,
+			std::span<std::byte> value,
+			const native_type &native) noexcept
+		{
+			pal::packed_as<__turn::channel_number>(value.first<max_size>()) = {.channel = native, .reserved = {}};
+		}
+	};
+
+	/// ADDRESS-ERROR-CODE attribute native value
+	struct address_error
+	{
+		/// Address family that was not allocated
+		address_family family;
+
+		/// Reason it was not allocated
+		protocol_error error;
+	};
+
+	/// Address family followed by error code laid out as error_code_value, with the address family in place of
+	/// its first reserved byte
+	struct address_error_code_value
+	{
+		/// Native value type
+		using native_type = address_error;
+
+		/// Minimum value size on wire
+		static constexpr size_t min_size = error_code_value<>::min_size;
+
+		/// Maximum value size on wire
+		static constexpr size_t max_size = error_code_value<>::max_size;
+
+		/// Return size of \a native on wire
+		[[nodiscard]] static size_t size (const native_type &native) noexcept
+		{
+			return error_code_value<>::size(native.error);
+		}
+
+		/// Read native value from \a value
+		[[nodiscard]] static pal::result<native_type> read (
+			std::span<const std::byte> message,
+			std::span<const std::byte> value) noexcept
+		{
+			const auto family = address_family_value::read(message, value.first<address_family_value::max_size>());
+			return family.and_then([&](address_family valid) noexcept
+			{
+				const auto error = error_code_value<>::read(message, value);
+				return error.transform([valid](const protocol_error &code) noexcept
+				{
+					return native_type{.family = valid, .error = code};
+				});
+			});
+		}
+
+		/// Write \a native into \a value. Error code must be in range 300 to 699.
+		static void write (
+			std::span<const std::byte> message,
+			std::span<std::byte> value,
+			const native_type &native) noexcept
+		{
+			error_code_value<>::write(message, value, native.error);
+			value[0] = static_cast<std::byte>(native.family);
+		}
+	};
+
 	/// Allocate
 	static constexpr auto allocate = request<turn, 0x003>;
 
@@ -287,20 +290,20 @@ struct turn: stun
 	/// \see https://datatracker.ietf.org/doc/html/rfc8656#section-12.5
 	[[nodiscard]] static std::span<const std::byte> make_channel_data (
 		std::span<std::byte> buffer,
-		std::span<const std::byte> payload,
-		uint16_t channel
+		uint16_t channel,
+		std::span<const std::byte> payload
 	) noexcept;
 
-	/// Make Data indication from \a peer with \a id around \a payload in \a buffer and return it. \a payload must
+	/// Make Data indication with \a id from \a peer around \a payload in \a buffer and return it. \a payload must
 	/// refer to bytes of \a buffer, also when empty, be at most \ref max_payload bytes and have \ref max_headroom
-	/// bytes before and \ref max_tailroom bytes after it in \a buffer. \a peer and \a id must not refer to bytes
+	/// bytes before and \ref max_tailroom bytes after it in \a buffer. \a id and \a peer must not refer to bytes
 	/// of \a buffer. These are not checked.
 	/// \see https://datatracker.ietf.org/doc/html/rfc8656#section-11.3
 	[[nodiscard]] static std::span<const std::byte> make_data_indication (
 		std::span<std::byte> buffer,
-		std::span<const std::byte> payload,
+		const transaction_id &id,
 		const transport_address &peer,
-		const transaction_id &id
+		std::span<const std::byte> payload
 	) noexcept;
 };
 

@@ -208,7 +208,7 @@ struct data_indication
 	{
 		std::vector<std::byte> buffer(turn::max_headroom + Size + turn::max_tailroom);
 		const auto payload = std::span{buffer}.subspan(turn::max_headroom, Size);
-		return owned(turn::make_data_indication(buffer, payload, peer_address, stun_id));
+		return owned(turn::make_data_indication(buffer, stun_id, peer_address, payload));
 	}
 };
 
@@ -319,7 +319,7 @@ TEMPLATE_TEST_CASE_SIG("turn/channel_data", "[!benchmark]", ((size_t Size), Size
 {
 	std::vector<std::byte> buffer(4 + Size + turn::max_tailroom);
 	const auto payload = std::span{buffer}.subspan(4, Size);
-	const auto message = owned(turn::make_channel_data(buffer, payload, 0x4000));
+	const auto message = owned(turn::make_channel_data(buffer, 0x4000, payload));
 
 	BENCHMARK("parse")
 	{

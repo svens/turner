@@ -103,8 +103,8 @@ static_assert(!std::is_default_constructible_v<msturn::mturn_data>);
 static_assert(noexcept(msturn::peek({})));
 static_assert(noexcept(msturn::parse_frame({}, 0)));
 static_assert(noexcept(msturn::parse_mturn_data({}, 0)));
-static_assert(noexcept(msturn::make_frame({}, {}, msturn::frame_kind::data)));
-static_assert(noexcept(msturn::make_data_indication({}, {}, peer_address, msturn_id)));
+static_assert(noexcept(msturn::make_frame({}, msturn::frame_kind::data, {})));
+static_assert(noexcept(msturn::make_data_indication({}, msturn_id, peer_address, {})));
 
 constexpr turner::transport_address ipv6_peer_address
 {
@@ -122,7 +122,7 @@ constexpr std::string_view ipv6_peer_hex =
 
 constexpr auto session_id = turner_test::bytes("1112131415161718");
 
-static_assert(noexcept(msturn::make_mturn_data({}, {}, session_id)));
+static_assert(noexcept(msturn::make_mturn_data({}, session_id, {})));
 
 constexpr size_t payload_offset = 72;
 
@@ -420,7 +420,7 @@ TEST_CASE("msturn")
 
 		auto buffer = make_buffer(128);
 		const auto payload = place_payload(buffer, c.payload);
-		const auto frame = msturn::make_frame(buffer, payload, kind);
+		const auto frame = msturn::make_frame(buffer, kind, payload);
 
 		std::string expected{kind == msturn::frame_kind::control ? "0200" : "0300"};
 		expected.append(c.frame_length_hex).append(c.payload_hex);
@@ -516,7 +516,7 @@ TEST_CASE("msturn")
 
 			auto buffer = make_buffer(128);
 			const auto payload = place_payload(buffer, c.payload);
-			const auto packet = msturn::make_mturn_data(buffer, payload, session_id);
+			const auto packet = msturn::make_mturn_data(buffer, session_id, payload);
 
 			std::string expected{"ff10"};
 			expected.append(c.mturn_length_hex).append("1112131415161718").append(c.payload_hex);
@@ -541,7 +541,7 @@ TEST_CASE("msturn")
 			std::ranges::copy(session_id, id_bytes.begin());
 
 			const msturn::mturn_session_id id{id_bytes};
-			CHECK(hex(msturn::make_mturn_data(buffer, payload, id))
+			CHECK(hex(msturn::make_mturn_data(buffer, id, payload))
 				==
 				"ff10000b" "1112131415161718" "616263"
 			);
@@ -559,7 +559,7 @@ TEST_CASE("msturn")
 
 		auto buffer = make_buffer(128);
 		const auto payload = place_payload(buffer, c.payload);
-		const auto message = msturn::make_data_indication(buffer, payload, peer, msturn_id);
+		const auto message = msturn::make_data_indication(buffer, msturn_id, peer, payload);
 
 		std::string expected{"0115"};
 		expected.append(ipv6 ? c.ipv6_length_hex : c.ipv4_length_hex)
@@ -584,7 +584,7 @@ TEST_CASE("msturn")
 	{
 		auto buffer = make_buffer(128);
 		const auto payload = place_payload(buffer, "abc");
-		CHECK(hex(msturn::make_data_indication(buffer, payload, server_address, msturn_id))
+		CHECK(hex(msturn::make_data_indication(buffer, msturn_id, server_address, payload))
 			==
 			hex(turner_test::msturn_message::data_indication)
 		);
@@ -595,10 +595,10 @@ TEST_CASE("msturn")
 		std::vector<std::byte> buffer(msturn::max_headroom + msturn::max_payload, filler);
 		const auto payload = std::span<const std::byte>{buffer}.subspan(msturn::max_headroom);
 
-		const auto message = msturn::make_data_indication(buffer, payload, ipv6_peer_address, msturn_id);
+		const auto message = msturn::make_data_indication(buffer, msturn_id, ipv6_peer_address, payload);
 		CHECK(hex(message.first(4)) == "0115ffeb");
 
-		const auto frame = msturn::make_frame(buffer, message, msturn::frame_kind::control);
+		const auto frame = msturn::make_frame(buffer, msturn::frame_kind::control, message);
 		CHECK(frame.size() == buffer.size());
 		CHECK(hex(frame.first(4)) == "0200ffff");
 

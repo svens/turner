@@ -5,6 +5,7 @@
  * STUN protocol
  */
 
+#include <turner/__wire.hpp>
 #include <turner/attribute.hpp>
 #include <turner/error.hpp>
 #include <turner/integrity.hpp>
@@ -17,196 +18,44 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 namespace turner
 {
 
-/// STUN password algorithm
-enum class password_algorithm: uint16_t
-{
-	md5 = 1, ///< MD5
-	sha256 = 2, ///< SHA-256
-};
-
 namespace __stun
 {
 
-struct algorithm_entry
-{
-	pal::big_endian<password_algorithm> algorithm;
-	pal::big_endian<uint16_t> parameters_length;
-};
-
-static_assert(pal::packed_struct<algorithm_entry>);
-
 [[nodiscard]] pal::result<uint16_t> parse (std::span<std::byte> buffer, size_t received) noexcept;
 
-template <password_algorithm... Valid>
-struct basic_password_algorithm_value
+struct password_algorithm
 {
-	using native_type = password_algorithm;
+	pal::big_endian<uint16_t> algorithm;
+	pal::big_endian<uint16_t> parameters_length;
 
-	static constexpr size_t min_size = sizeof(algorithm_entry);
-	static constexpr size_t max_size = sizeof(algorithm_entry);
-
-	[[nodiscard]] static size_t size (const native_type &) noexcept
+	[[nodiscard]] static pal::result<uint16_t> read (std::span<const std::byte> bytes) noexcept
 	{
-		return max_size;
-	}
-
-	[[nodiscard]] static pal::result<native_type> read (
-		std::span<const std::byte>,
-		std::span<const std::byte> value) noexcept
-	{
-		const auto &wire = pal::packed_as<algorithm_entry>(value.first<max_size>());
-		const auto algorithm = wire.algorithm.value();
-		if (wire.parameters_length.value() == 0 && __value::one_of<Valid...>(algorithm))
+		const auto &wire = pal::packed_as<password_algorithm>(bytes.first<sizeof(password_algorithm)>());
+		if (wire.parameters_length.value() != 0)
 		{
-			return algorithm;
+			return make_unexpected(errc::unexpected_attribute_value);
 		}
-		return make_unexpected(errc::unexpected_attribute_value);
+		return wire.algorithm.value();
 	}
 
-	static void write (std::span<const std::byte>, std::span<std::byte> value, const native_type &native) noexcept
+	static void write (std::span<std::byte> bytes, uint16_t algorithm) noexcept
 	{
-		pal::packed_as<algorithm_entry>(value.first<max_size>()) =
+		pal::packed_as<password_algorithm>(bytes.first<sizeof(password_algorithm)>()) =
 		{
-			.algorithm = native,
+			.algorithm = algorithm,
 			.parameters_length = 0,
 		};
 	}
 };
 
+static_assert(pal::packed_struct<password_algorithm>);
+
 } // namespace __stun
-
-/// Password algorithm with its parameters length, which is zero for every known algorithm. Only known
-/// algorithms with zero parameters length are read successfully.
-using password_algorithm_value = __stun::basic_password_algorithm_value<
-	password_algorithm::md5,
-	password_algorithm::sha256
->;
-
-/// PASSWORD-ALGORITHMS attribute native value: password algorithms in order of preference, at most \ref capacity
-/// of them. Algorithms not listed in \ref password_algorithm are kept.
-class password_algorithms
-{
-public:
-
-	/// Maximum number of password algorithms
-	static constexpr size_t capacity = 4;
-
-	/// Iterator over password algorithms
-	using const_iterator = std::array<password_algorithm, capacity>::const_iterator;
-
-	/// Construct with \a algorithms, at most \ref capacity of them
-	template <size_t N>
-		requires(N <= capacity)
-	constexpr password_algorithms (const password_algorithm (&algorithms)[N]) noexcept
-	{
-		for (const auto algorithm: algorithms)
-		{
-			push_back(algorithm);
-		}
-	}
-
-	/// Return number of password algorithms
-	[[nodiscard]] constexpr size_t size () const noexcept
-	{
-		return size_;
-	}
-
-	/// Return iterator to first password algorithm
-	[[nodiscard]] constexpr const_iterator begin () const noexcept
-	{
-		return algorithms_.cbegin();
-	}
-
-	/// Return iterator past last password algorithm
-	[[nodiscard]] constexpr const_iterator end () const noexcept
-	{
-		return algorithms_.cbegin() + static_cast<std::ptrdiff_t>(size_);
-	}
-
-	/// Return true if \a a and \a b have same password algorithms in same order
-	friend constexpr bool operator== (
-		const password_algorithms &a,
-		const password_algorithms &b
-	) noexcept = default;
-
-private:
-
-	std::array<password_algorithm, capacity> algorithms_{};
-	size_t size_ = 0;
-
-	constexpr password_algorithms () noexcept = default;
-
-	constexpr void push_back (password_algorithm algorithm) noexcept
-	{
-		algorithms_[size_++] = algorithm;
-	}
-
-	friend struct password_algorithms_value;
-};
-
-/// Password algorithms, each with its parameters length. Only lists of at most password_algorithms::capacity
-/// algorithms, each with zero parameters length, are read successfully.
-struct password_algorithms_value
-{
-	/// Native value type
-	using native_type = password_algorithms;
-
-	/// Minimum value size on wire
-	static constexpr size_t min_size = sizeof(__stun::algorithm_entry);
-
-	/// Maximum value size on wire
-	static constexpr size_t max_size = password_algorithms::capacity * sizeof(__stun::algorithm_entry);
-
-	/// Return size of \a native on wire
-	[[nodiscard]] static size_t size (const native_type &native) noexcept
-	{
-		return native.size() * sizeof(__stun::algorithm_entry);
-	}
-
-	/// Read native value from \a value
-	[[nodiscard]] static pal::result<native_type> read (
-		std::span<const std::byte>,
-		std::span<const std::byte> value) noexcept
-	{
-		constexpr auto entry_size = sizeof(__stun::algorithm_entry);
-		if (value.size() % entry_size != 0)
-		{
-			return make_unexpected(errc::unexpected_attribute_length);
-		}
-
-		native_type native;
-		for (auto rest = value; !rest.empty(); rest = rest.subspan(entry_size))
-		{
-			const auto &entry = pal::packed_as<__stun::algorithm_entry>(rest.first<entry_size>());
-			if (entry.parameters_length.value() != 0)
-			{
-				return make_unexpected(errc::unexpected_attribute_value);
-			}
-			native.push_back(entry.algorithm.value());
-		}
-		return native;
-	}
-
-	/// Write \a native into \a value
-	static void write (std::span<const std::byte>, std::span<std::byte> value, const native_type &native) noexcept
-	{
-		constexpr auto entry_size = sizeof(__stun::algorithm_entry);
-		auto rest = value;
-		for (const auto algorithm: native)
-		{
-			pal::packed_as<__stun::algorithm_entry>(rest.first<entry_size>()) =
-			{
-				.algorithm = algorithm,
-				.parameters_length = 0,
-			};
-			rest = rest.subspan(entry_size);
-		}
-	}
-};
 
 /**
  * STUN protocol
@@ -228,13 +77,188 @@ struct stun
 	static constexpr size_t cookie_offset = 4;
 
 	/// Magic Cookie
-	static constexpr std::array cookie =
-	{
-		std::byte{0x21}, std::byte{0x12}, std::byte{0xa4}, std::byte{0x42},
-	};
+	static constexpr auto cookie = __wire::bytes<0x21, 0x12, 0xa4, 0x42>;
 
 	/// Attribute padding boundary
 	static constexpr size_t attribute_alignment = 4;
+
+	/// Password algorithm number
+	/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-18.5
+	enum class password_algorithm_id: uint16_t
+	{
+		md5 = 1, ///< MD5
+		sha256 = 2, ///< SHA-256
+	};
+
+	/// Password algorithm with its parameters length, which is zero for every known algorithm. Only known
+	/// algorithms with zero parameters length are read successfully.
+	struct password_algorithm_value
+	{
+		/// Native value type
+		using native_type = password_algorithm_id;
+
+		/// Minimum value size on wire
+		static constexpr size_t min_size = sizeof(__stun::password_algorithm);
+
+		/// Maximum value size on wire
+		static constexpr size_t max_size = sizeof(__stun::password_algorithm);
+
+		/// Return size of \a native on wire
+		[[nodiscard]] static size_t size (const native_type &) noexcept
+		{
+			return max_size;
+		}
+
+		/// Read native value from \a value
+		[[nodiscard]] static pal::result<native_type> read (
+			std::span<const std::byte>,
+			std::span<const std::byte> value) noexcept
+		{
+			return __stun::password_algorithm::read(value).and_then(
+				[](uint16_t number) noexcept -> pal::result<native_type>
+				{
+					const auto algorithm = static_cast<native_type>(number);
+					if (algorithm == native_type::md5 || algorithm == native_type::sha256)
+					{
+						return algorithm;
+					}
+					return make_unexpected(errc::unexpected_attribute_value);
+				}
+			);
+		}
+
+		/// Write \a native into \a value
+		static void write (
+			std::span<const std::byte>,
+			std::span<std::byte> value,
+			const native_type &native) noexcept
+		{
+			__stun::password_algorithm::write(value, std::to_underlying(native));
+		}
+	};
+
+	struct password_algorithms_value;
+
+	/// PASSWORD-ALGORITHMS attribute native value: password algorithms in order of preference, at most
+	/// \ref capacity of them. Algorithms not listed in \ref password_algorithm_id are kept.
+	class password_algorithm_list
+	{
+	public:
+
+		/// Maximum number of password algorithms
+		static constexpr size_t capacity = 4;
+
+		/// Iterator over password algorithms
+		using const_iterator = std::array<password_algorithm_id, capacity>::const_iterator;
+
+		/// Construct with \a algorithms, at most \ref capacity of them
+		template <size_t N>
+			requires(N <= capacity)
+		constexpr password_algorithm_list (const password_algorithm_id (&algorithms)[N]) noexcept
+		{
+			for (const auto algorithm: algorithms)
+			{
+				push_back(algorithm);
+			}
+		}
+
+		/// Return number of password algorithms
+		[[nodiscard]] constexpr size_t size () const noexcept
+		{
+			return size_;
+		}
+
+		/// Return iterator to first password algorithm
+		[[nodiscard]] constexpr const_iterator begin () const noexcept
+		{
+			return algorithms_.cbegin();
+		}
+
+		/// Return iterator past last password algorithm
+		[[nodiscard]] constexpr const_iterator end () const noexcept
+		{
+			return algorithms_.cbegin() + static_cast<std::ptrdiff_t>(size_);
+		}
+
+		/// Return true if \a a and \a b have same password algorithms in same order
+		friend constexpr bool operator== (
+			const password_algorithm_list &a,
+			const password_algorithm_list &b
+		) noexcept = default;
+
+	private:
+
+		std::array<password_algorithm_id, capacity> algorithms_{};
+		size_t size_ = 0;
+
+		constexpr password_algorithm_list () noexcept = default;
+
+		constexpr void push_back (password_algorithm_id algorithm) noexcept
+		{
+			algorithms_[size_++] = algorithm;
+		}
+
+		friend struct password_algorithms_value;
+	};
+
+	/// Password algorithms, each with its parameters length. Only lists of at most
+	/// password_algorithm_list::capacity algorithms, each with zero parameters length, are read successfully.
+	struct password_algorithms_value
+	{
+		/// Native value type
+		using native_type = password_algorithm_list;
+
+		/// Minimum value size on wire
+		static constexpr size_t min_size = sizeof(__stun::password_algorithm);
+
+		/// Maximum value size on wire
+		static constexpr size_t max_size = password_algorithm_list::capacity * sizeof(__stun::password_algorithm);
+
+		/// Return size of \a native on wire
+		[[nodiscard]] static size_t size (const native_type &native) noexcept
+		{
+			return native.size() * sizeof(__stun::password_algorithm);
+		}
+
+		/// Read native value from \a value
+		[[nodiscard]] static pal::result<native_type> read (
+			std::span<const std::byte>,
+			std::span<const std::byte> value) noexcept
+		{
+			constexpr auto algorithm_size = sizeof(__stun::password_algorithm);
+			if (value.size() % algorithm_size != 0)
+			{
+				return make_unexpected(errc::unexpected_attribute_length);
+			}
+
+			native_type native;
+			for (auto rest = value; !rest.empty(); rest = rest.subspan(algorithm_size))
+			{
+				const auto number = __stun::password_algorithm::read(rest);
+				if (!number)
+				{
+					return pal::unexpected{number.error()};
+				}
+				native.push_back(static_cast<password_algorithm_id>(*number));
+			}
+			return native;
+		}
+
+		/// Write \a native into \a value
+		static void write (
+			std::span<const std::byte>,
+			std::span<std::byte> value,
+			const native_type &native) noexcept
+		{
+			constexpr auto algorithm_size = sizeof(__stun::password_algorithm);
+			auto rest = value;
+			for (const auto algorithm: native)
+			{
+				__stun::password_algorithm::write(rest, std::to_underlying(algorithm));
+				rest = rest.subspan(algorithm_size);
+			}
+		}
+	};
 
 	/// Binding
 	static constexpr auto binding = method<

@@ -28,9 +28,10 @@
 namespace turner
 {
 
-/// Unsigned integer \a T in network byte order
-template <std::unsigned_integral T>
-	requires(!std::same_as<T, bool>)
+/// Unsigned integer, or enumeration with unsigned underlying type, \a T in network byte order
+template <typename T>
+	requires (std::unsigned_integral<T> || std::unsigned_integral<std::underlying_type_t<T>>)
+		&& (!std::same_as<T, bool>)
 struct integer_value
 {
 	/// Native value type
@@ -210,17 +211,6 @@ struct flag_value
 	}
 };
 
-namespace __value
-{
-
-template <auto... Valid, typename T>
-constexpr bool one_of (T value) noexcept
-{
-	return ((value == Valid) || ...);
-}
-
-} // namespace __value
-
 /// One byte enumeration \a Enum followed by three reserved bytes. Only \a Valid values are read successfully.
 template <typename Enum, Enum... Valid>
 	requires(sizeof(Enum) == 1)
@@ -247,7 +237,7 @@ struct enum_value
 		std::span<const std::byte> value) noexcept
 	{
 		const auto native = static_cast<Enum>(value[0]);
-		if (__value::one_of<Valid...>(native))
+		if (((native == Valid) || ...))
 		{
 			return native;
 		}
@@ -327,16 +317,15 @@ struct endpoint
 	address_family family;
 	pal::big_endian<pal::net::ip::port_type> port;
 	typename Address::bytes_type address;
+
+	static constexpr address_family family_value = std::same_as<Address, pal::net::ip::address_v4>
+		? address_family::v4
+		: address_family::v6
+	;
 };
 
 static_assert(pal::packed_struct<endpoint<pal::net::ip::address_v4>>);
 static_assert(pal::packed_struct<endpoint<pal::net::ip::address_v6>>);
-
-template <typename Address>
-constexpr address_family family_of = std::same_as<Address, pal::net::ip::address_v4>
-	? address_family::v4
-	: address_family::v6
-;
 
 using xor_key_type = std::span<const std::byte, 16>;
 
@@ -360,7 +349,7 @@ struct message_key
 
 inline pal::net::ip::port_type xor_with (pal::net::ip::port_type port, xor_key_type key) noexcept
 {
-	const auto mask = (std::to_integer<uint16_t>(key[0]) << 8) | std::to_integer<uint16_t>(key[1]);
+	const uint16_t mask = pal::packed_as<pal::big_endian<uint16_t>>(key.first<sizeof(uint16_t)>()).value();
 	return static_cast<pal::net::ip::port_type>(std::to_underlying(port) ^ mask);
 }
 
@@ -426,7 +415,7 @@ private:
 		std::span<const std::byte, sizeof(endpoint<Address>)> value) noexcept
 	{
 		const auto &wire = pal::packed_as<endpoint<Address>>(value);
-		if (wire.family != family_of<Address>)
+		if (wire.family != endpoint<Address>::family_value)
 		{
 			return make_unexpected(errc::unexpected_attribute_value);
 		}
@@ -445,7 +434,7 @@ private:
 		pal::packed_as<endpoint<Address>>(value) =
 		{
 			.reserved = {},
-			.family = family_of<Address>,
+			.family = endpoint<Address>::family_value,
 			.port = xor_with(port, key),
 			.address = xor_with(address.to_bytes(), key),
 		};

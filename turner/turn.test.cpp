@@ -95,8 +95,8 @@ static_assert(!std::is_default_constructible_v<turn::channel_data>);
 static_assert(std::is_trivially_copyable_v<turn::channel_data>);
 static_assert(noexcept(turn::peek({})));
 static_assert(noexcept(turn::parse_channel_data({}, 0, transport::datagram)));
-static_assert(noexcept(turn::make_channel_data({}, {}, 0)));
-static_assert(noexcept(turn::make_data_indication({}, {}, peer_address, stun_id)));
+static_assert(noexcept(turn::make_channel_data({}, 0, {})));
+static_assert(noexcept(turn::make_data_indication({}, stun_id, peer_address, {})));
 
 constexpr turner::transport_address ipv6_peer_address
 {
@@ -323,7 +323,7 @@ TEST_CASE("turn")
 
 		auto buffer = make_buffer(128);
 		const auto payload = place_payload(buffer, c.payload);
-		const auto frame = turn::make_channel_data(buffer, payload, 0x4001);
+		const auto frame = turn::make_channel_data(buffer, 0x4001, payload);
 
 		CHECK(hex(frame) == c.channel_data_hex);
 		CHECK(frame.data() == buffer.data() + payload_offset - 4);
@@ -349,7 +349,7 @@ TEST_CASE("turn")
 
 		auto buffer = make_buffer(128);
 		const auto payload = place_payload(buffer, c.payload);
-		const auto frame = turn::make_data_indication(buffer, payload, peer, stun_id);
+		const auto frame = turn::make_data_indication(buffer, stun_id, peer, payload);
 
 		std::string expected{"0017"};
 		expected.append(length_hex).append(id_hex).append(peer_hex).append(c.data_hex);
@@ -370,7 +370,7 @@ TEST_CASE("turn")
 	{
 		auto buffer = make_buffer(128);
 		const auto payload = place_payload(buffer, "hello");
-		CHECK(hex(turn::make_data_indication(buffer, payload, peer_address, stun_id))
+		CHECK(hex(turn::make_data_indication(buffer, stun_id, peer_address, payload))
 			==
 			hex(turner_test::turn_message::data_indication)
 		);
@@ -381,7 +381,7 @@ TEST_CASE("turn")
 		std::vector<std::byte> buffer(turn::max_headroom + turn::max_payload + turn::max_tailroom, filler);
 		const auto payload = std::span<const std::byte>{buffer}.subspan(turn::max_headroom, turn::max_payload);
 
-		const auto indication_frame = turn::make_data_indication(buffer, payload, ipv6_peer_address, stun_id);
+		const auto indication_frame = turn::make_data_indication(buffer, stun_id, ipv6_peer_address, payload);
 		CHECK(indication_frame.size() == buffer.size() - turn::max_tailroom);
 		CHECK(hex(indication_frame.first(4)) == "0017fffc");
 
@@ -391,7 +391,7 @@ TEST_CASE("turn")
 		REQUIRE(data);
 		CHECK(data->size() == turn::max_payload);
 
-		const auto channel_frame = turn::make_channel_data(buffer, payload, 0x4001);
+		const auto channel_frame = turn::make_channel_data(buffer, 0x4001, payload);
 		CHECK(hex(channel_frame.first(4)) == "4001ffe0");
 		const auto message = turn::parse_channel_data(channel_frame, channel_frame.size(), transport::stream);
 		REQUIRE(message);

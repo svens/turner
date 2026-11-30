@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <string_view>
 
 namespace turner
 {
@@ -69,39 +68,35 @@ const __wire::type_and_length &attribute_at (std::span<const std::byte> message,
 	return __wire::type_and_length::read(message.subspan(stun::header_size + offset));
 }
 
-std::optional<size_t> message_integrity_offset (std::span<const std::byte> message, size_t attributes_end) noexcept
+struct integrity_offsets
 {
-	if (attributes_end + stun::header_size < message.size()
-		&& attribute_at(message, attributes_end).type == message_integrity.type)
-	{
-		return attributes_end;
-	}
-	return std::nullopt;
-}
+	std::optional<size_t> sha1{};
+	std::optional<size_t> sha256{};
 
-std::optional<size_t> message_integrity_sha256_offset (
-	std::span<const std::byte> message,
-	size_t attributes_end) noexcept
-{
-	if (attributes_end + stun::header_size == message.size())
+	static integrity_offsets find (std::span<const std::byte> message, size_t attributes_end) noexcept
 	{
-		return std::nullopt;
-	}
-	if (attribute_at(message, attributes_end).type == message_integrity_sha256.type)
-	{
-		return attributes_end;
-	}
-	if (message_integrity_offset(message, attributes_end))
-	{
+		if (attributes_end + stun::header_size == message.size())
+		{
+			return {};
+		}
+		const uint16_t type = attribute_at(message, attributes_end).type;
+		if (type == message_integrity_sha256.type)
+		{
+			return {.sha256 = attributes_end};
+		}
+		if (type != message_integrity.type)
+		{
+			return {};
+		}
 		const auto next = attributes_end + message_integrity.size;
 		if (next + stun::header_size < message.size()
 			&& attribute_at(message, next).type == message_integrity_sha256.type)
 		{
-			return next;
+			return {.sha1 = attributes_end, .sha256 = next};
 		}
+		return {.sha1 = attributes_end};
 	}
-	return std::nullopt;
-}
+};
 
 } // namespace
 
@@ -109,11 +104,12 @@ integrity_algorithm stun::integrity_type::algorithm (
 	std::span<const std::byte> message,
 	size_t attributes_end) noexcept
 {
-	if (message_integrity_sha256_offset(message, attributes_end))
+	const auto offsets = integrity_offsets::find(message, attributes_end);
+	if (offsets.sha256)
 	{
 		return integrity_algorithm::sha256;
 	}
-	if (message_integrity_offset(message, attributes_end))
+	if (offsets.sha1)
 	{
 		return integrity_algorithm::sha1;
 	}
@@ -125,9 +121,8 @@ pal::result<void> stun::integrity_type::verify (
 	std::span<const std::byte> message,
 	size_t attributes_end) noexcept
 {
-	const auto offset = key.algorithm() == integrity_algorithm::sha1
-		? message_integrity_offset(message, attributes_end)
-		: message_integrity_sha256_offset(message, attributes_end);
+	const auto offsets = integrity_offsets::find(message, attributes_end);
+	const auto offset = key.algorithm() == integrity_algorithm::sha1 ? offsets.sha1 : offsets.sha256;
 	if (!offset)
 	{
 		return make_unexpected(errc::integrity_missing);
@@ -173,22 +168,12 @@ void stun::fingerprint_type::write (std::span<std::byte, size> attribute, std::s
 
 pal::result<stun::integrity_key> stun::sha1_key (const integrity_credentials &credentials) noexcept
 {
-	return __integrity::md5_key(credentials).and_then([](const auto &key) noexcept
-	{
-		return integrity_key::sha1(key);
-	});
+	return __integrity::md5_sha1_key<stun>(credentials);
 }
 
 pal::result<stun::integrity_key> stun::sha256_key (const integrity_credentials &credentials) noexcept
 {
-	using namespace std::string_view_literals;
-	return pal::crypto::sha256_hash::one_shot(
-		credentials.username.bytes(),
-		":"sv,
-		credentials.realm.bytes(),
-		":"sv,
-		credentials.password.bytes()
-	).and_then([](const auto &key) noexcept
+	return __integrity::long_term_key<pal::crypto::sha256_hash>(credentials).and_then([](const auto &key) noexcept
 	{
 		return integrity_key::sha256(key);
 	});
@@ -196,12 +181,10 @@ pal::result<stun::integrity_key> stun::sha256_key (const integrity_credentials &
 
 pal::result<parsed_message<stun>> stun::parse (std::span<std::byte> buffer, size_t received) noexcept
 {
-	const auto attributes_end = __stun::parse(buffer, received);
-	if (!attributes_end)
+	return __stun::parse(buffer, received).transform([&](uint16_t attributes_end) noexcept
 	{
-		return pal::unexpected{attributes_end.error()};
-	}
-	return parsed_message<stun>{buffer, *attributes_end};
+		return parsed_message<stun>{buffer, attributes_end};
+	});
 }
 
 pal::result<uint16_t> __stun::parse (std::span<std::byte> buffer, size_t received) noexcept
