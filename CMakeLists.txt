@@ -22,22 +22,21 @@ configure_file(
 	version.cpp
 	@ONLY
 )
-list(APPEND turner_codec_sources
+list(APPEND turner_sources
 	${CMAKE_CURRENT_BINARY_DIR}/version.cpp
 )
-add_library(turner_codec ${turner_codec_sources})
-add_library(turner::codec ALIAS turner_codec)
+add_library(turner ${turner_sources})
+add_library(turner::turner ALIAS turner)
 
-target_include_directories(turner_codec PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
-target_link_libraries(turner_codec PUBLIC pal::pal PRIVATE turner_cxx_warnings)
+target_include_directories(turner PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
+target_link_libraries(turner PUBLIC pal::pal PRIVATE turner_cxx_warnings)
 
-list(APPEND turner_test_sources ${turner_codec_test_sources})
-list(APPEND turner_test_libraries turner::codec)
+list(APPEND turner_test_libraries turner::turner)
 
 if(TURNER_SERVER)
 	add_library(turner_server INTERFACE ${turner_server_sources})
 	add_library(turner::server ALIAS turner_server)
-	target_link_libraries(turner_server INTERFACE turner::codec)
+	target_link_libraries(turner_server INTERFACE turner::turner)
 
 	list(APPEND turner_test_sources ${turner_server_test_sources})
 	list(APPEND turner_test_libraries turner::server)
@@ -46,7 +45,7 @@ endif()
 if(TURNER_CLIENT)
 	add_library(turner_simple_client INTERFACE ${turner_simple_client_sources})
 	add_library(turner::simple_client ALIAS turner_simple_client)
-	target_link_libraries(turner_simple_client INTERFACE turner::codec)
+	target_link_libraries(turner_simple_client INTERFACE turner::turner)
 
 	list(APPEND turner_test_sources ${turner_simple_client_test_sources})
 	list(APPEND turner_test_libraries turner::simple_client)
@@ -69,14 +68,14 @@ if(PROJECT_IS_TOP_LEVEL)
 	add_test(NAME turner_test COMMAND turner_test --skip-benchmarks)
 
 	if(TURNER_FUZZ)
-		foreach(source IN LISTS turner_codec_fuzz_sources)
+		foreach(source IN LISTS turner_fuzz_sources)
 			if(NOT source MATCHES "\\.fuzz\\.cpp$")
 				continue()
 			endif()
 			string(REGEX REPLACE "\\.fuzz\\.cpp$" "" fuzz_path "${source}")
 			string(REPLACE "/" "-" fuzz_exe "${fuzz_path}")
 			add_executable(fuzz-${fuzz_exe} ${source})
-			target_link_libraries(fuzz-${fuzz_exe} PRIVATE turner::codec)
+			target_link_libraries(fuzz-${fuzz_exe} PRIVATE turner::turner)
 			target_link_options(fuzz-${fuzz_exe} PRIVATE -fsanitize=fuzzer)
 		endforeach()
 	endif()

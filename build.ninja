@@ -52,19 +52,19 @@ rule fuzz-action
   description = $out
   pool = console
 
+build fuzz/turner/msturn: fuzz-action
+  fuzz_source = turner/msturn.fuzz.cpp
+
+build fuzz/turner/sniff: fuzz-action
+  fuzz_source = turner/sniff.fuzz.cpp
+
+build fuzz/turner/stun: fuzz-action
+  fuzz_source = turner/stun.fuzz.cpp
+
+build fuzz/turner/turn: fuzz-action
+  fuzz_source = turner/turn.fuzz.cpp
+
 build fuzz/turner/uri: fuzz-action
   fuzz_source = turner/uri.fuzz.cpp
-
-build fuzz/turner/codec/msturn: fuzz-action
-  fuzz_source = turner/codec/msturn.fuzz.cpp
-
-build fuzz/turner/codec/sniff: fuzz-action
-  fuzz_source = turner/codec/sniff.fuzz.cpp
-
-build fuzz/turner/codec/stun: fuzz-action
-  fuzz_source = turner/codec/stun.fuzz.cpp
-
-build fuzz/turner/codec/turn: fuzz-action
-  fuzz_source = turner/codec/turn.fuzz.cpp
 
 default all
