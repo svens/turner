@@ -1,9 +1,7 @@
 #include <turner/test.hpp>
 #include <turner/turn.hpp>
 #include <turner/error.hpp>
-#include <turner/method.hpp>
-#include <turner/msturn.hpp>
-#include <turner/protocol.hpp>
+#include <turner/session.hpp>
 #include <turner/stun.hpp>
 #include <turner/value.hpp>
 #include <pal/net/ip/address_v6.hpp>
@@ -23,70 +21,23 @@
 namespace
 {
 
-using turner::content;
-using turner::msturn;
+using turner::session_content;
 using turner::stun;
 using turner::transport;
 using turner::turn;
 using turner_test::as_bytes;
 using turner_test::buffer_of;
+using turner_test::check_only_frame_written;
 using turner_test::failed;
 using turner_test::filler;
 using turner_test::hex;
 using turner_test::make_buffer;
 using turner_test::parse_as;
 using turner_test::peer_address;
+using turner_test::place_payload;
 using turner_test::stun_id;
 
-template <auto M>
-concept has_indication = requires
-{
-	M.indication;
-};
-
-template <auto M>
-concept has_success = requires
-{
-	M.success;
-};
-
-template <auto M>
-concept has_error = requires
-{
-	M.error;
-};
-
-static_assert(turn::allocate.type == 0x0003);
-static_assert(turn::allocate.success.type == 0x0103);
-static_assert(turn::allocate.error.type == 0x0113);
-static_assert(turn::refresh.type == 0x0004);
-static_assert(turn::refresh.success.type == 0x0104);
-static_assert(turn::refresh.error.type == 0x0114);
-static_assert(turn::send_indication.type == 0x0016);
-static_assert(turn::data_indication.type == 0x0017);
-static_assert(turn::create_permission.type == 0x0008);
-static_assert(turn::create_permission.success.type == 0x0108);
-static_assert(turn::create_permission.error.type == 0x0118);
-static_assert(turn::channel_bind.type == 0x0009);
-static_assert(turn::channel_bind.success.type == 0x0109);
-static_assert(turn::channel_bind.error.type == 0x0119);
-static_assert(turn::binding.request.type == 0x0001);
-static_assert(std::same_as<decltype(turn::binding), decltype(stun::binding)>);
 static_assert(turn::header_size == stun::header_size);
-
-static_assert(!has_indication<turn::allocate>);
-static_assert(!has_success<turn::send_indication> && !has_error<turn::send_indication>);
-static_assert(!has_success<turn::data_indication> && !has_error<turn::data_indication>);
-
-static_assert(turner::message<decltype(turn::allocate)>);
-static_assert(turner::message<decltype(turn::send_indication)>);
-static_assert(!turner::message<decltype(turn::binding)>);
-
-static_assert(turner::usable_with<decltype(turn::allocate), turn>);
-static_assert(turner::usable_with<decltype(turn::binding), turn>);
-static_assert(turner::usable_with<decltype(turn::binding.request), turn>);
-static_assert(!turner::usable_with<decltype(turn::allocate), stun>);
-static_assert(!turner::usable_with<decltype(msturn::allocate), turn>);
 
 static_assert(turn::max_headroom == 48);
 static_assert(turn::max_tailroom == 3);
@@ -131,22 +82,6 @@ constexpr payload_case payload_cases[] =
 	{"abcd", "40010004" "61626364", "0014", "0020", "00130004" "61626364"},
 };
 
-std::span<const std::byte> place_payload (std::vector<std::byte> &buffer, std::string_view payload)
-{
-	const auto bytes = as_bytes(payload);
-	std::ranges::copy(bytes, buffer.begin() + payload_offset);
-	return std::span<const std::byte>{buffer}.subspan(payload_offset, bytes.size());
-}
-
-void check_only_frame_written (std::span<const std::byte> buffer, std::span<const std::byte> frame)
-{
-	const auto before = static_cast<size_t>(frame.data() - buffer.data());
-	CHECK(std::ranges::count(buffer.first(before), filler) == static_cast<std::ptrdiff_t>(before));
-
-	const auto after = buffer.subspan(before + frame.size());
-	CHECK(std::ranges::count(after, filler) == static_cast<std::ptrdiff_t>(after.size()));
-}
-
 TEST_CASE("turn")
 {
 	SECTION("peek")
@@ -156,17 +91,17 @@ TEST_CASE("turn")
 			return std::vector<std::byte>{static_cast<std::byte>(value)};
 		};
 
-		CHECK(turn::peek({}) == content::need_more);
-		CHECK(turn::peek(first_byte(0)) == content::message);
-		CHECK(turn::peek(first_byte(3)) == content::message);
-		CHECK(turn::peek(first_byte(4)) == content::other);
-		CHECK(turn::peek(first_byte(63)) == content::other);
-		CHECK(turn::peek(first_byte(64)) == content::data);
-		CHECK(turn::peek(first_byte(79)) == content::data);
-		CHECK(turn::peek(first_byte(80)) == content::other);
-		CHECK(turn::peek(first_byte(255)) == content::other);
-		CHECK(turn::peek(turner_test::turn_message::allocate_request) == content::message);
-		CHECK(turn::peek(turner_test::bytes("40010000")) == content::data);
+		CHECK(turn::peek({}) == session_content::need_more);
+		CHECK(turn::peek(first_byte(0)) == session_content::message);
+		CHECK(turn::peek(first_byte(3)) == session_content::message);
+		CHECK(turn::peek(first_byte(4)) == session_content::other);
+		CHECK(turn::peek(first_byte(63)) == session_content::other);
+		CHECK(turn::peek(first_byte(64)) == session_content::data);
+		CHECK(turn::peek(first_byte(79)) == session_content::data);
+		CHECK(turn::peek(first_byte(80)) == session_content::other);
+		CHECK(turn::peek(first_byte(255)) == session_content::other);
+		CHECK(turn::peek(turner_test::turn_message::allocate_request) == session_content::message);
+		CHECK(turn::peek(turner_test::bytes("40010000")) == session_content::data);
 	}
 
 	SECTION("parse_channel_data")
@@ -278,7 +213,7 @@ TEST_CASE("turn")
 			const auto rest = std::span{stream}.subspan(consumed);
 			const auto available = received - consumed;
 			const auto kind = turn::peek(rest.first(available));
-			if (kind == content::message)
+			if (kind == session_content::message)
 			{
 				const auto message = turn::parse(rest, available);
 				if (!message)
@@ -289,7 +224,7 @@ TEST_CASE("turn")
 				consumed += message->size();
 				++messages;
 			}
-			else if (kind == content::data)
+			else if (kind == session_content::data)
 			{
 				const auto message = turn::parse_channel_data(rest, available, transport::stream);
 				if (!message)
@@ -303,7 +238,7 @@ TEST_CASE("turn")
 			}
 			else
 			{
-				CHECK(kind == content::need_more);
+				CHECK(kind == session_content::need_more);
 				CHECK(available == 0);
 				break;
 			}
@@ -322,7 +257,7 @@ TEST_CASE("turn")
 		CAPTURE(c.payload);
 
 		auto buffer = make_buffer(128);
-		const auto payload = place_payload(buffer, c.payload);
+		const auto payload = place_payload(buffer, payload_offset, c.payload);
 		const auto frame = turn::make_channel_data(buffer, 0x4001, payload);
 
 		CHECK(hex(frame) == c.channel_data_hex);
@@ -348,7 +283,7 @@ TEST_CASE("turn")
 		const size_t prefix = ipv6 ? 48 : 36;
 
 		auto buffer = make_buffer(128);
-		const auto payload = place_payload(buffer, c.payload);
+		const auto payload = place_payload(buffer, payload_offset, c.payload);
 		const auto frame = turn::make_data_indication(buffer, stun_id, peer, payload);
 
 		std::string expected{"0017"};
@@ -358,7 +293,7 @@ TEST_CASE("turn")
 		check_only_frame_written(buffer, frame);
 
 		std::vector<std::byte> copy;
-		const auto indication = parse_as<turn, turn::data_indication>(frame, copy);
+		const auto indication = parse_as<turn>(frame, copy);
 		CHECK(indication.transaction_id() == stun_id);
 		CHECK(indication.read(turn::xor_peer_address) == peer);
 		const auto data = indication.read(turn::data);
@@ -369,7 +304,7 @@ TEST_CASE("turn")
 	SECTION("make_data_indication: existing vector")
 	{
 		auto buffer = make_buffer(128);
-		const auto payload = place_payload(buffer, "hello");
+		const auto payload = place_payload(buffer, payload_offset, "hello");
 		CHECK(hex(turn::make_data_indication(buffer, stun_id, peer_address, payload))
 			==
 			hex(turner_test::turn_message::data_indication)
@@ -386,7 +321,7 @@ TEST_CASE("turn")
 		CHECK(hex(indication_frame.first(4)) == "0017fffc");
 
 		std::vector<std::byte> copy;
-		const auto indication = parse_as<turn, turn::data_indication>(indication_frame, copy);
+		const auto indication = parse_as<turn>(indication_frame, copy);
 		const auto data = indication.read(turn::data);
 		REQUIRE(data);
 		CHECK(data->size() == turn::max_payload);

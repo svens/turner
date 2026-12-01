@@ -86,9 +86,21 @@ struct without_write: valid_value
 	static void write () = delete;
 };
 
+struct with_min_size_above_max_size: valid_value
+{
+	static constexpr size_t min_size = valid_value::max_size + 1;
+};
+
+struct with_max_size_above_length: valid_value
+{
+	static constexpr size_t max_size = 0x10000;
+};
+
 static_assert(turner::attribute_value<valid_value>);
 static_assert(!turner::attribute_value<without_min_size>);
 static_assert(!turner::attribute_value<without_max_size>);
+static_assert(!turner::attribute_value<with_min_size_above_max_size>);
+static_assert(!turner::attribute_value<with_max_size_above_length>);
 static_assert(!turner::attribute_value<with_throwing_size>);
 static_assert(!turner::attribute_value<with_other_size_result>);
 static_assert(!turner::attribute_value<with_throwing_read>);

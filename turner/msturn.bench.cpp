@@ -1,34 +1,34 @@
-// Benchmark results (2026-11-19, ninja bench)
+// Benchmark results
 //
-// benchmark                                   macOS/clang   Linux/GCC   Windows/MSVC
-// allocate/parse                                   7.7 ns      7.6 ns         7.5 ns
-// allocate/read                                   33.6 ns     30.1 ns        50.0 ns
-// authenticated_allocate<sha1>/parse               8.8 ns     10.6 ns        10.7 ns
-// authenticated_allocate<sha1>/read               38.6 ns     38.2 ns        44.8 ns
-// authenticated_allocate<sha1>/verify            349.8 ns    349.2 ns       411.2 ns
-// authenticated_allocate<sha256>/parse             9.2 ns     10.0 ns        10.9 ns
-// authenticated_allocate<sha256>/read             38.7 ns     37.9 ns        44.8 ns
-// authenticated_allocate<sha256>/verify          565.5 ns    587.5 ns       610.9 ns
-// send_request<3, sha1>/parse                     15.7 ns     15.7 ns        15.7 ns
-// send_request<3, sha1>/read                      70.2 ns     83.6 ns        80.1 ns
-// send_request<3, sha1>/verify                   390.5 ns    392.7 ns       505.1 ns
-// send_request<payload_size, sha1>/parse          16.8 ns     15.7 ns        15.5 ns
-// send_request<payload_size, sha1>/read           70.6 ns     78.8 ns        81.6 ns
-// send_request<payload_size, sha1>/verify       1434.8 ns   1501.6 ns      2307.2 ns
-// send_request<payload_size, sha256>/parse        15.4 ns     16.0 ns        15.6 ns
-// send_request<payload_size, sha256>/read         70.6 ns     78.9 ns        80.2 ns
-// send_request<payload_size, sha256>/verify     3056.3 ns   3052.4 ns      3504.6 ns
-// data_indication<3>/parse                         5.9 ns      6.7 ns         6.2 ns
-// data_indication<3>/read                         25.3 ns     26.7 ns        28.1 ns
-// data_indication<payload_size>/parse              6.4 ns      5.7 ns         6.2 ns
-// data_indication<payload_size>/read              25.0 ns     29.2 ns        28.5 ns
-// set_active_destination/parse                    13.2 ns     14.4 ns        14.2 ns
-// set_active_destination/read                     60.3 ns     67.6 ns        72.9 ns
-// set_active_destination/verify                  393.5 ns    400.4 ns       515.6 ns
-// tcp_allocate/parse                              12.8 ns     13.7 ns        13.7 ns
-// tcp_data/parse                                   2.9 ns      2.0 ns         3.0 ns
-// mturn_data<3>/parse                              3.2 ns      2.3 ns         3.3 ns
-// mturn_data<payload_size>/parse                   3.1 ns      2.3 ns         3.3 ns
+// benchmark                                   Linux/GCC   macOS/clang   Windows/MSVC
+// allocate/parse                                 6.9 ns        8.9 ns         7.6 ns
+// allocate/read                                 27.0 ns       32.3 ns        40.8 ns
+// authenticated_allocate<sha1>/parse             9.4 ns       12.6 ns        11.6 ns
+// authenticated_allocate<sha1>/read             34.5 ns       36.8 ns        37.5 ns
+// authenticated_allocate<sha1>/verify          327.6 ns      331.8 ns       413.6 ns
+// authenticated_allocate<sha256>/parse           9.4 ns       13.1 ns        11.8 ns
+// authenticated_allocate<sha256>/read           34.7 ns       36.4 ns        37.5 ns
+// authenticated_allocate<sha256>/verify        568.2 ns      562.2 ns       605.0 ns
+// send_request<3, sha1>/parse                   15.5 ns       19.4 ns        15.9 ns
+// send_request<3, sha1>/read                    76.9 ns       69.0 ns        69.9 ns
+// send_request<3, sha1>/verify                 409.7 ns      398.7 ns       524.4 ns
+// send_request<payload_size, sha1>/parse        15.5 ns       19.3 ns        15.9 ns
+// send_request<payload_size, sha1>/read         76.4 ns       69.7 ns        69.8 ns
+// send_request<payload_size, sha1>/verify     1463.9 ns     1446.2 ns      2346.2 ns
+// send_request<payload_size, sha256>/parse      17.1 ns       19.3 ns        18.1 ns
+// send_request<payload_size, sha256>/read       77.4 ns       69.0 ns        73.0 ns
+// send_request<payload_size, sha256>/verify   2983.9 ns     3054.5 ns      3588.3 ns
+// data_indication<3>/parse                       6.0 ns        6.6 ns         6.6 ns
+// data_indication<3>/read                       28.4 ns       24.9 ns        28.8 ns
+// data_indication<payload_size>/parse            5.7 ns        6.6 ns         6.5 ns
+// data_indication<payload_size>/read            27.2 ns       24.9 ns        29.1 ns
+// set_active_destination/parse                  13.6 ns       17.6 ns        14.4 ns
+// set_active_destination/read                   65.5 ns       59.8 ns        63.4 ns
+// set_active_destination/verify                408.5 ns      413.7 ns       514.7 ns
+// tcp_allocate/parse                            13.8 ns       16.0 ns        14.3 ns
+// tcp_data/parse                                 2.0 ns        2.7 ns         3.0 ns
+// mturn_data<3>/parse                            2.7 ns        3.0 ns         2.8 ns
+// mturn_data<payload_size>/parse                 2.6 ns        2.6 ns         2.7 ns
 
 #include <turner/bench.hpp>
 #include <turner/attribute.hpp>
@@ -41,6 +41,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <vector>
 
@@ -50,7 +51,6 @@ namespace
 using turner::msturn;
 using turner_bench::owned;
 using turner_bench::payload_size;
-using turner_bench::reader_of;
 using turner_bench::sha1;
 using turner_bench::sha256;
 using turner_bench::written;
@@ -59,7 +59,7 @@ using turner_test::peer_address;
 
 struct allocate
 {
-	static constexpr auto entity = msturn::allocate;
+	static constexpr uint16_t type = 0x0003;
 	static constexpr auto attributes = turner::attributes<
 		msturn::ms_version,
 		msturn::ms_service_quality,
@@ -74,7 +74,7 @@ struct allocate
 	{
 		std::vector<std::byte> buffer(256);
 		return written(
-			turner::message_writer<entity>{buffer, msturn_id}
+			turner::message_writer<msturn>{buffer, type, msturn_id}
 				.write(msturn::ms_version, msturn::protocol_version::v4)
 				.write(
 					msturn::ms_service_quality,
@@ -92,7 +92,7 @@ struct allocate
 template <turner::integrity_algorithm Algorithm>
 struct authenticated_allocate
 {
-	static constexpr auto entity = msturn::allocate;
+	static constexpr uint16_t type = 0x0003;
 	static constexpr auto attributes = turner::attributes<
 		msturn::ms_version,
 		msturn::ms_service_quality,
@@ -113,7 +113,7 @@ struct authenticated_allocate
 		auto integrity = key();
 		std::vector<std::byte> buffer(256);
 		return written(
-			turner::message_writer<entity>{buffer, msturn_id}
+			turner::message_writer<msturn>{buffer, type, msturn_id}
 				.write(msturn::ms_version, msturn::protocol_version::v4)
 				.write(msturn::username, "user")
 				.write(msturn::realm, "realm")
@@ -126,7 +126,7 @@ struct authenticated_allocate
 template <size_t Size, turner::integrity_algorithm Algorithm>
 struct send_request
 {
-	static constexpr auto entity = msturn::send_request;
+	static constexpr uint16_t type = 0x0004;
 	static constexpr auto attributes = turner::attributes<
 		msturn::ms_version,
 		msturn::ms_sequence_number,
@@ -148,7 +148,7 @@ struct send_request
 		const std::vector<std::byte> payload(Size);
 		std::vector<std::byte> buffer(256 + Size);
 		return written(
-			turner::message_writer<entity>{buffer, msturn_id}
+			turner::message_writer<msturn>{buffer, type, msturn_id}
 				.write(msturn::ms_version, msturn::protocol_version::v4)
 				.write(msturn::ms_sequence_number, {.connection_id = {}, .sequence = 1})
 				.write(msturn::destination_address, peer_address)
@@ -164,7 +164,6 @@ struct send_request
 template <size_t Size>
 struct data_indication
 {
-	static constexpr auto entity = msturn::data_indication;
 	static constexpr auto attributes = turner::attributes<msturn::remote_address, msturn::data>;
 
 	static std::vector<std::byte> make ()
@@ -178,7 +177,7 @@ struct data_indication
 
 struct set_active_destination
 {
-	static constexpr auto entity = msturn::set_active_destination;
+	static constexpr uint16_t type = 0x0006;
 	static constexpr auto attributes = turner::attributes<
 		msturn::ms_version,
 		msturn::ms_sequence_number,
@@ -198,7 +197,7 @@ struct set_active_destination
 		auto integrity = key();
 		std::vector<std::byte> buffer(256);
 		return written(
-			turner::message_writer<entity>{buffer, msturn_id}
+			turner::message_writer<msturn>{buffer, type, msturn_id}
 				.write(msturn::ms_version, msturn::protocol_version::v4)
 				.write(msturn::ms_sequence_number, {.connection_id = {}, .sequence = 1})
 				.write(msturn::destination_address, peer_address)
@@ -232,19 +231,19 @@ TEMPLATE_TEST_CASE("msturn", "[!benchmark]",
 	{
 		BENCHMARK("read")
 		{
-			return reader_of<TestType::entity>(message).read(TestType::attributes);
+			return turner_bench::parse<msturn>(message).read(TestType::attributes);
 		};
 	}
 
 	if constexpr (requires { TestType::key(); })
 	{
 		auto key = TestType::key();
-		const auto reader = reader_of<TestType::entity>(message);
-		REQUIRE(reader.verify(key));
+		const auto parsed = turner_bench::parse<msturn>(message);
+		REQUIRE(parsed.verify(key));
 
 		BENCHMARK("verify")
 		{
-			return reader.verify(key);
+			return parsed.verify(key);
 		};
 	}
 }
@@ -253,8 +252,9 @@ TEST_CASE("msturn/tcp_allocate", "[!benchmark]")
 {
 	auto key = turner_bench::key<msturn, sha1>();
 	std::vector<std::byte> buffer(256);
-	const auto allocate = turner::message_writer<msturn::allocate>{
+	const auto allocate = turner::message_writer<msturn>{
 		std::span{buffer}.subspan(msturn::frame_header_size),
+		0x0003,
 		msturn_id
 	}
 		.write(msturn::ms_version, msturn::protocol_version::v4)

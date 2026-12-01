@@ -6,6 +6,7 @@
  * \internal
  */
 
+#include <turner/__wire.hpp>
 #include <turner/error.hpp>
 #include <turner/integrity.hpp>
 #include <turner/reader.hpp>
@@ -28,36 +29,7 @@
 namespace turner_test
 {
 
-constexpr unsigned hex_digit (char c)
-{
-	if ('0' <= c && c <= '9')
-	{
-		return static_cast<unsigned>(c - '0');
-	}
-	if ('a' <= c && c <= 'f')
-	{
-		return static_cast<unsigned>(c - 'a' + 10);
-	}
-	throw std::invalid_argument{"invalid hex digit"};
-}
-
-constexpr std::byte hex_byte (char high, char low)
-{
-	return static_cast<std::byte>((hex_digit(high) << 4) | hex_digit(low));
-}
-
-template <size_t N>
-constexpr std::array<std::byte, (N - 1) / 2> bytes (const char (&hex)[N])
-{
-	static_assert(N % 2 == 1, "odd number of hex digits");
-
-	std::array<std::byte, (N - 1) / 2> result{};
-	for (size_t i = 0; i < result.size(); ++i)
-	{
-		result[i] = hex_byte(hex[2 * i], hex[2 * i + 1]);
-	}
-	return result;
-}
+using turner::__wire::bytes;
 
 inline std::vector<std::byte> to_bytes (std::string_view hex)
 {
@@ -69,7 +41,13 @@ inline std::vector<std::byte> to_bytes (std::string_view hex)
 	std::vector<std::byte> result(hex.size() / 2);
 	for (size_t i = 0; i < result.size(); ++i)
 	{
-		result[i] = hex_byte(hex[2 * i], hex[2 * i + 1]);
+		const auto high = turner::__wire::hex_digit(hex[2 * i]);
+		const auto low = turner::__wire::hex_digit(hex[2 * i + 1]);
+		if (high == turner::__wire::invalid_hex_digit || low == turner::__wire::invalid_hex_digit)
+		{
+			throw std::invalid_argument{"invalid hex digit"};
+		}
+		result[i] = static_cast<std::byte>((high << 4) | low);
 	}
 	return result;
 }
@@ -535,22 +513,35 @@ typename Protocol::integrity_key sha256_key ()
 	return std::move(*key);
 }
 
-template <typename Protocol, auto Entity>
-turner::message_reader<Entity> parse_in (std::span<std::byte> buffer, std::span<const std::byte> message)
+template <typename Protocol>
+turner::message_reader<Protocol> parse (std::span<std::byte> buffer)
 {
-	std::ranges::copy(message, buffer.begin());
-	const auto parsed = Protocol::parse(buffer, message.size());
+	const auto parsed = Protocol::parse(buffer, buffer.size());
 	REQUIRE(parsed);
-	const auto reader = parsed->as(Entity);
-	REQUIRE(reader);
-	return *reader;
+	return *parsed;
 }
 
-template <typename Protocol, auto Entity>
-turner::message_reader<Entity> parse_as (std::span<const std::byte> message, std::vector<std::byte> &buffer)
+template <typename Protocol>
+turner::message_reader<Protocol> parse_as (std::span<const std::byte> message, std::vector<std::byte> &buffer)
 {
-	buffer.resize(message.size());
-	return parse_in<Protocol, Entity>(buffer, message);
+	buffer.assign(message.begin(), message.end());
+	return parse<Protocol>(buffer);
+}
+
+inline std::span<const std::byte> place_payload (std::vector<std::byte> &buffer, size_t offset, std::string_view payload)
+{
+	const auto bytes = as_bytes(payload);
+	std::ranges::copy(bytes, buffer.begin() + static_cast<std::ptrdiff_t>(offset));
+	return std::span<const std::byte>{buffer}.subspan(offset, bytes.size());
+}
+
+inline void check_only_frame_written (std::span<const std::byte> buffer, std::span<const std::byte> frame)
+{
+	const auto before = static_cast<size_t>(frame.data() - buffer.data());
+	CHECK(std::ranges::count(buffer.first(before), filler) == static_cast<std::ptrdiff_t>(before));
+
+	const auto after = buffer.subspan(before + frame.size());
+	CHECK(std::ranges::count(after, filler) == static_cast<std::ptrdiff_t>(after.size()));
 }
 
 } // namespace turner_test

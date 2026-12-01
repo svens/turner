@@ -3,7 +3,6 @@
 #include <turner/attribute.hpp>
 #include <turner/error.hpp>
 #include <turner/msturn.hpp>
-#include <turner/protocol.hpp>
 #include <turner/protocol_error.hpp>
 #include <turner/reader.hpp>
 #include <turner/stun.hpp>
@@ -37,6 +36,7 @@ using namespace std::chrono_literals;
 using turner_test::buffer_of;
 using turner_test::failed;
 using turner_test::garbage;
+using turner_test::parse;
 
 static_assert(turner::stun::mapped_address.type == 0x0001);
 static_assert(turner::stun::username.type == 0x0006);
@@ -188,7 +188,6 @@ static_assert(!listable<stun_list, turner::stun::realm>);
 static_assert(!listable<turner::turn::lifetime, turner::msturn::bandwidth>);
 static_assert(!listable<turner::stun::software, turner::msturn::bandwidth>);
 static_assert(!listable<turner::turn::lifetime, turner::stun::username, turner::msturn::bandwidth>);
-static_assert(!listable<turner::turn::allocate>);
 
 static_assert(turner::__wire::comprehension_required(0x0000));
 static_assert(turner::__wire::comprehension_required(0x7fff));
@@ -197,7 +196,7 @@ static_assert(!turner::__wire::comprehension_required(0xffff));
 
 static_assert(
 	std::same_as<
-		turner::message_reader<turner::turn::allocate>::attribute_values<turn_list>,
+		turner::message_reader<turner::turn>::attribute_values<turn_list>,
 		std::tuple<
 			pal::result<std::string_view>,
 			pal::result<std::string_view>,
@@ -206,97 +205,93 @@ static_assert(
 	>
 );
 
-template <auto Entity, auto List>
-concept can_read_list = requires(const turner::message_reader<Entity> &reader)
+template <typename Protocol, auto List>
+concept can_read_list = requires(const turner::message_reader<Protocol> &message)
 {
-	reader.read(List);
+	message.read(List);
 };
 
-template <auto Entity, auto List>
-concept can_report_unknown = requires(const turner::message_reader<Entity> &reader)
+template <typename Protocol, auto List>
+concept can_report_unknown = requires(const turner::message_reader<Protocol> &message)
 {
-	reader.unknown(List);
+	message.unknown(List);
 };
 
-static_assert(can_read_list<turner::turn::allocate, turn_list>);
-static_assert(can_read_list<turner::turn::allocate, stun_list>);
-static_assert(!can_read_list<turner::stun::binding.request, turn_list>);
-static_assert(!can_read_list<turner::msturn::allocate, stun_list>);
-static_assert(can_report_unknown<turner::turn::allocate, turn_list>);
-static_assert(can_report_unknown<turner::turn::allocate, stun_list>);
-static_assert(!can_report_unknown<turner::stun::binding.request, turn_list>);
-static_assert(!can_report_unknown<turner::msturn::allocate, stun_list>);
+static_assert(can_read_list<turner::turn, turn_list>);
+static_assert(can_read_list<turner::turn, stun_list>);
+static_assert(!can_read_list<turner::stun, turn_list>);
+static_assert(!can_read_list<turner::msturn, stun_list>);
+static_assert(can_report_unknown<turner::turn, turn_list>);
+static_assert(can_report_unknown<turner::turn, stun_list>);
+static_assert(!can_report_unknown<turner::stun, turn_list>);
+static_assert(!can_report_unknown<turner::msturn, stun_list>);
 
-template <auto Entity, auto Attribute>
-concept can_read = requires(const turner::message_reader<Entity> &reader)
+template <typename Protocol, auto Attribute>
+concept can_read = requires(const turner::message_reader<Protocol> &message)
 {
-	reader.read(Attribute);
+	message.read(Attribute);
 };
 
-template <auto Entity, auto Attribute>
-concept can_read_each = requires(const turner::message_reader<Entity> &reader)
+template <typename Protocol, auto Attribute>
+concept can_read_each = requires(const turner::message_reader<Protocol> &message)
 {
-	reader.read_each(Attribute);
+	message.read_each(Attribute);
 };
 
-template <auto Entity, auto Attribute, typename Fallback>
-concept can_read_or = requires(const turner::message_reader<Entity> &reader, Fallback &&fallback)
+template <typename Protocol, auto Attribute, typename Fallback>
+concept can_read_or = requires(const turner::message_reader<Protocol> &message, Fallback &&fallback)
 {
-	reader.read_or(Attribute, std::forward<Fallback>(fallback));
+	message.read_or(Attribute, std::forward<Fallback>(fallback));
 };
 
-template <auto Entity, auto Attribute>
-concept can_read_all = can_read<Entity, Attribute>
-	&& can_read_each<Entity, Attribute>
-	&& can_read_or<Entity, Attribute, const typename decltype(Attribute)::value_type::native_type &>
+template <typename Protocol, auto Attribute>
+concept can_read_all = can_read<Protocol, Attribute>
+	&& can_read_each<Protocol, Attribute>
+	&& can_read_or<Protocol, Attribute, const typename decltype(Attribute)::value_type::native_type &>
 ;
 
-template <auto Entity, auto Attribute>
-concept can_read_none = !can_read<Entity, Attribute>
-	&& !can_read_each<Entity, Attribute>
-	&& !can_read_or<Entity, Attribute, const typename decltype(Attribute)::value_type::native_type &>
+template <typename Protocol, auto Attribute>
+concept can_read_none = !can_read<Protocol, Attribute>
+	&& !can_read_each<Protocol, Attribute>
+	&& !can_read_or<Protocol, Attribute, const typename decltype(Attribute)::value_type::native_type &>
 ;
 
-static_assert(can_read_all<turner::stun::binding.request, turner::stun::username>);
-static_assert(can_read_all<turner::turn::allocate, turner::turn::lifetime>);
-static_assert(can_read_all<turner::turn::allocate, turner::stun::username>);
-static_assert(can_read_all<turner::turn::allocate.success, turner::turn::lifetime>);
-static_assert(can_read_all<turner::msturn::allocate, turner::msturn::lifetime>);
-static_assert(can_read_none<turner::stun::binding.request, turner::turn::lifetime>);
-static_assert(can_read_none<turner::turn::binding.request, turner::turn::lifetime>);
-static_assert(can_read_none<turner::turn::allocate, turner::msturn::lifetime>);
-static_assert(can_read_none<turner::msturn::allocate, turner::turn::lifetime>);
-static_assert(can_read_none<turner::msturn::allocate, turner::stun::username>);
+static_assert(can_read_all<turner::stun, turner::stun::username>);
+static_assert(can_read_all<turner::turn, turner::turn::lifetime>);
+static_assert(can_read_all<turner::turn, turner::stun::username>);
+static_assert(can_read_all<turner::msturn, turner::msturn::lifetime>);
+static_assert(can_read_none<turner::stun, turner::turn::lifetime>);
+static_assert(can_read_none<turner::turn, turner::msturn::lifetime>);
+static_assert(can_read_none<turner::msturn, turner::turn::lifetime>);
+static_assert(can_read_none<turner::msturn, turner::stun::username>);
 
-static_assert(can_read_or<turner::turn::allocate, turner::turn::lifetime, std::chrono::seconds>);
-static_assert(can_read_or<turner::turn::allocate, turner::turn::lifetime, std::chrono::minutes>);
-static_assert(!can_read_or<turner::turn::allocate, turner::turn::lifetime, int>);
-static_assert(can_read<turner::turn::allocate, turner::turn::dont_fragment>);
-static_assert(can_read_each<turner::turn::allocate, turner::turn::dont_fragment>);
-static_assert(!can_read_or<turner::turn::allocate, turner::turn::dont_fragment, bool>);
-static_assert(!can_read_or<turner::turn::allocate, turner::turn::dont_fragment, std::true_type>);
-static_assert(!can_read_or<turner::turn::allocate, turner::turn::dont_fragment, const std::true_type &>);
+static_assert(can_read_or<turner::turn, turner::turn::lifetime, std::chrono::seconds>);
+static_assert(can_read_or<turner::turn, turner::turn::lifetime, std::chrono::minutes>);
+static_assert(!can_read_or<turner::turn, turner::turn::lifetime, int>);
+static_assert(can_read<turner::turn, turner::turn::dont_fragment>);
+static_assert(can_read_each<turner::turn, turner::turn::dont_fragment>);
+static_assert(!can_read_or<turner::turn, turner::turn::dont_fragment, bool>);
+static_assert(!can_read_or<turner::turn, turner::turn::dont_fragment, std::true_type>);
+static_assert(!can_read_or<turner::turn, turner::turn::dont_fragment, const std::true_type &>);
 static_assert(
 	std::same_as<
-		decltype(
-			std::declval<turner::message_reader<turner::turn::allocate>>().read(turner::turn::dont_fragment)
-		),
+		decltype(std::declval<turner::message_reader<turner::turn>>().read(turner::turn::dont_fragment)),
 		pal::result<std::true_type>
 	>
 );
-static_assert(can_read_or<turner::msturn::allocate, turner::msturn::bandwidth, int>);
-static_assert(can_read_or<turner::turn::allocate, turner::turn::realm, std::string_view>);
-static_assert(can_read_or<turner::turn::allocate, turner::turn::realm, const char *>);
-static_assert(can_read_or<turner::turn::allocate, turner::turn::realm, const char (&)[8]>);
-static_assert(can_read_or<turner::turn::allocate, turner::turn::realm, const std::string &>);
-static_assert(can_read_or<turner::turn::allocate, turner::turn::realm, std::string &>);
-static_assert(!can_read_or<turner::turn::allocate, turner::turn::realm, std::string>);
-static_assert(can_read_or<turner::turn::send_indication, turner::turn::data, std::span<const std::byte>>);
-static_assert(can_read_or<turner::turn::send_indication, turner::turn::data, const std::vector<std::byte> &>);
-static_assert(!can_read_or<turner::turn::send_indication, turner::turn::data, std::vector<std::byte>>);
-static_assert(!can_read_or<turner::turn::allocate, turner::turn::realm, std::vector<int>>);
+static_assert(can_read_or<turner::msturn, turner::msturn::bandwidth, int>);
+static_assert(can_read_or<turner::turn, turner::turn::realm, std::string_view>);
+static_assert(can_read_or<turner::turn, turner::turn::realm, const char *>);
+static_assert(can_read_or<turner::turn, turner::turn::realm, const char (&)[8]>);
+static_assert(can_read_or<turner::turn, turner::turn::realm, const std::string &>);
+static_assert(can_read_or<turner::turn, turner::turn::realm, std::string &>);
+static_assert(!can_read_or<turner::turn, turner::turn::realm, std::string>);
+static_assert(can_read_or<turner::turn, turner::turn::data, std::span<const std::byte>>);
+static_assert(can_read_or<turner::turn, turner::turn::data, const std::vector<std::byte> &>);
+static_assert(!can_read_or<turner::turn, turner::turn::data, std::vector<std::byte>>);
+static_assert(!can_read_or<turner::turn, turner::turn::realm, std::vector<int>>);
 
-using allocate_reader = turner::message_reader<turner::turn::allocate>;
+using allocate_reader = turner::message_reader<turner::turn>;
 using lifetime_range = decltype(std::declval<allocate_reader>().read_each(turner::turn::lifetime));
 using wire_range = decltype(std::declval<allocate_reader>().wire_attributes());
 
@@ -318,13 +313,13 @@ static_assert(
 );
 static_assert(
 	std::same_as<
-		turner::message_reader<turner::turn::binding.request>::wire_attribute_iterator,
+		turner::message_reader<turner::stun>::wire_attribute_iterator,
 		turner::wire_attribute_iterator<turner::stun>
 	>
 );
 static_assert(
 	std::same_as<
-		turner::message_reader<turner::msturn::allocate>::wire_attribute_iterator,
+		turner::message_reader<turner::msturn>::wire_attribute_iterator,
 		turner::wire_attribute_iterator<turner::msturn>
 	>
 );
@@ -391,7 +386,6 @@ constexpr uint16_t other_type = 0x8080;
 struct stun
 {
 	using protocol_type = turner::stun;
-	static constexpr auto message = turner::stun::binding.indication;
 	static constexpr auto &without_attributes = turner_test::stun_message::binding_indication;
 	static constexpr auto attribute = turner::stun::username;
 	static constexpr auto absent = turner::stun::software;
@@ -400,7 +394,6 @@ struct stun
 struct turn
 {
 	using protocol_type = turner::turn;
-	static constexpr auto message = turner::turn::refresh.success;
 	static constexpr auto &without_attributes = turner_test::turn_message::refresh_success;
 	static constexpr auto attribute = turner::turn::username;
 	static constexpr auto absent = turner::turn::software;
@@ -409,7 +402,6 @@ struct turn
 struct msturn
 {
 	using protocol_type = turner::msturn;
-	static constexpr auto message = turner::msturn::set_active_destination.success;
 	static constexpr auto &without_attributes = turner_test::msturn_message::set_active_destination_success;
 	static constexpr auto attribute = turner::msturn::nonce;
 	static constexpr auto absent = turner::msturn::realm;
@@ -436,16 +428,6 @@ void append (std::vector<std::byte> &message, uint16_t type, std::string_view va
 	message[3] = static_cast<std::byte>(length & 0xff);
 }
 
-template <typename Protocol, auto Entity>
-turner::message_reader<Entity> read_as (std::vector<std::byte> &buffer)
-{
-	const auto message = Protocol::parse(buffer, buffer.size());
-	REQUIRE(message);
-	const auto reader = message->as(Entity);
-	REQUIRE(reader);
-	return *reader;
-}
-
 using type_and_size = std::pair<uint16_t, size_t>;
 
 std::vector<type_and_size> types_and_sizes (std::ranges::input_range auto &&attributes)
@@ -461,11 +443,6 @@ std::vector<type_and_size> types_and_sizes (std::ranges::input_range auto &&attr
 bool equal (std::span<const std::byte> bytes, std::string_view text) noexcept
 {
 	return std::ranges::equal(bytes, std::as_bytes(std::span{text}));
-}
-
-size_t count (turner::message_reader<turner::turn::refresh>::attribute_value_range<turner::turn::lifetime> lifetimes)
-{
-	return static_cast<size_t>(std::ranges::distance(lifetimes));
 }
 
 TEMPLATE_TEST_CASE("attribute/reader", "", stun, turn, msturn)
@@ -491,7 +468,7 @@ TEMPLATE_TEST_CASE("attribute/reader", "", stun, turn, msturn)
 		buffer[3] = static_cast<std::byte>((message_size - Protocol::header_size) & 0xff);
 		buffer.resize(buffer.size() + trailing_size, garbage);
 
-		const auto reader = read_as<Protocol, TestType::message>(buffer);
+		const auto reader = parse<Protocol>(buffer);
 
 		SECTION("read")
 		{
@@ -604,7 +581,7 @@ TEMPLATE_TEST_CASE("attribute/reader", "", stun, turn, msturn)
 	SECTION("no attributes")
 	{
 		buffer.resize(buffer.size() + trailing_size, garbage);
-		const auto reader = read_as<Protocol, TestType::message>(buffer);
+		const auto reader = parse<Protocol>(buffer);
 
 		CHECK(reader.wire_attributes().empty());
 		CHECK(reader.read(attribute) == failed(turner::errc::attribute_not_found));
@@ -616,7 +593,7 @@ TEMPLATE_TEST_CASE("attribute/reader", "", stun, turn, msturn)
 	{
 		append<Protocol>(buffer, attribute.type, std::string(max_size, 'x'));
 		buffer.resize(buffer.size() + trailing_size, garbage);
-		const auto reader = read_as<Protocol, TestType::message>(buffer);
+		const auto reader = parse<Protocol>(buffer);
 
 		const auto value = reader.read(attribute);
 		REQUIRE(value);
@@ -628,7 +605,7 @@ TEMPLATE_TEST_CASE("attribute/reader", "", stun, turn, msturn)
 		append<Protocol>(buffer, attribute.type, std::string(max_size + 1, 'x'));
 		append<Protocol>(buffer, attribute.type, "ok");
 		buffer.resize(buffer.size() + trailing_size, garbage);
-		const auto reader = read_as<Protocol, TestType::message>(buffer);
+		const auto reader = parse<Protocol>(buffer);
 
 		CHECK(reader.read(attribute) == failed(turner::errc::unexpected_attribute_length));
 		CHECK(reader.read_or(attribute, "fallback") == failed(turner::errc::unexpected_attribute_length));
@@ -658,7 +635,7 @@ TEST_CASE("attribute/values")
 	SECTION("stun: rfc5769 request")
 	{
 		auto buffer = buffer_of(turner_test::rfc5769::request, trailing_size);
-		const auto request = read_as<turner::stun, turner::stun::binding.request>(buffer);
+		const auto request = parse<turner::stun>(buffer);
 
 		const auto software = request.read(turner::stun::software);
 		REQUIRE(software);
@@ -681,7 +658,7 @@ TEST_CASE("attribute/values")
 	SECTION("stun: rfc5769 long term request")
 	{
 		auto buffer = buffer_of(turner_test::rfc5769::long_term_request, trailing_size);
-		const auto request = read_as<turner::stun, turner::stun::binding.request>(buffer);
+		const auto request = parse<turner::stun>(buffer);
 
 		CHECK(request.read(turner::stun::username)
 			==
@@ -694,7 +671,7 @@ TEST_CASE("attribute/values")
 	SECTION("turn: allocate request")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::allocate_request, trailing_size);
-		const auto request = read_as<turner::turn, turner::turn::allocate>(buffer);
+		const auto request = parse<turner::turn>(buffer);
 
 		CHECK(request.read(turner::turn::requested_transport) == turner::transport_protocol::udp);
 		CHECK(request.read(turner::turn::lifetime) == failed(turner::errc::attribute_not_found));
@@ -710,7 +687,7 @@ TEST_CASE("attribute/values")
 	SECTION("turn: flag")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::allocate_request_dont_fragment, trailing_size);
-		const auto request = read_as<turner::turn, turner::turn::allocate>(buffer);
+		const auto request = parse<turner::turn>(buffer);
 
 		const auto dont_fragment = request.read(turner::turn::dont_fragment);
 		REQUIRE(dont_fragment);
@@ -729,7 +706,7 @@ TEST_CASE("attribute/values")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::allocate_request, trailing_size);
 		buffer[turner::turn::header_size + 4] = std::byte{0x07};
-		const auto request = read_as<turner::turn, turner::turn::allocate>(buffer);
+		const auto request = parse<turner::turn>(buffer);
 
 		CHECK(request.read(turner::turn::requested_transport)
 			==
@@ -744,18 +721,18 @@ TEST_CASE("attribute/values")
 	SECTION("turn: seconds")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::allocate_success, trailing_size);
-		const auto success = read_as<turner::turn, turner::turn::allocate.success>(buffer);
+		const auto success = parse<turner::turn>(buffer);
 		CHECK(success.read(turner::turn::lifetime) == 600s);
 
 		auto refresh_buffer = buffer_of(turner_test::turn_message::refresh_request, trailing_size);
-		const auto refresh = read_as<turner::turn, turner::turn::refresh>(refresh_buffer);
+		const auto refresh = parse<turner::turn>(refresh_buffer);
 		CHECK(refresh.read(turner::turn::lifetime) == 0s);
 	}
 
 	SECTION("turn: bytes")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::send_indication, trailing_size);
-		const auto indication = read_as<turner::turn, turner::turn::send_indication>(buffer);
+		const auto indication = parse<turner::turn>(buffer);
 
 		const auto data = indication.read(turner::turn::data);
 		REQUIRE(data);
@@ -768,7 +745,7 @@ TEST_CASE("attribute/values")
 	SECTION("turn: stun attributes")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::allocate_error, trailing_size);
-		const auto error = read_as<turner::turn, turner::turn::allocate.error>(buffer);
+		const auto error = parse<turner::turn>(buffer);
 
 		CHECK(error.read(turner::turn::realm) == "example.org");
 		CHECK(error.read(turner::stun::nonce) == "nonce");
@@ -782,11 +759,11 @@ TEST_CASE("attribute/values")
 	SECTION("stun: rfc5769 xor mapped address")
 	{
 		auto ipv4_buffer = buffer_of(turner_test::rfc5769::ipv4_response, trailing_size);
-		const auto ipv4 = read_as<turner::stun, turner::stun::binding.success>(ipv4_buffer);
+		const auto ipv4 = parse<turner::stun>(ipv4_buffer);
 		CHECK(ipv4.read(turner::stun::xor_mapped_address) == rfc5769_address);
 
 		auto ipv6_buffer = buffer_of(turner_test::rfc5769::ipv6_response, trailing_size);
-		const auto ipv6 = read_as<turner::stun, turner::stun::binding.success>(ipv6_buffer);
+		const auto ipv6 = parse<turner::stun>(ipv6_buffer);
 		CHECK(ipv6.read(turner::stun::xor_mapped_address)
 			==
 			turner::transport_address{rfc5769_ipv6, rfc5769_port}
@@ -796,19 +773,19 @@ TEST_CASE("attribute/values")
 	SECTION("turn: addresses")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::allocate_success, trailing_size);
-		const auto success = read_as<turner::turn, turner::turn::allocate.success>(buffer);
+		const auto success = parse<turner::turn>(buffer);
 		CHECK(success.read(turner::turn::xor_relayed_address) == rfc5769_address);
 		CHECK(success.read(turner::turn::xor_mapped_address) == rfc5769_address);
 
 		auto indication_buffer = buffer_of(turner_test::turn_message::data_indication, trailing_size);
-		const auto indication = read_as<turner::turn, turner::turn::data_indication>(indication_buffer);
+		const auto indication = parse<turner::turn>(indication_buffer);
 		CHECK(indication.read(turner::turn::xor_peer_address) == rfc5769_address);
 	}
 
 	SECTION("turn: channel bind")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::channel_bind_request, trailing_size);
-		const auto request = read_as<turner::turn, turner::turn::channel_bind>(buffer);
+		const auto request = parse<turner::turn>(buffer);
 		CHECK(request.read(turner::turn::channel_number) == 0x4000);
 		CHECK(request.read(turner::turn::xor_peer_address) == rfc5769_address);
 	}
@@ -816,7 +793,7 @@ TEST_CASE("attribute/values")
 	SECTION("turn: repeated fixed-size attribute")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::refresh_request_repeated_lifetime, trailing_size);
-		const auto request = read_as<turner::turn, turner::turn::refresh>(buffer);
+		const auto request = parse<turner::turn>(buffer);
 
 		CHECK(request.read(turner::turn::lifetime) == 10s);
 		CHECK(request.read_or(turner::turn::lifetime, 0s) == 10s);
@@ -827,7 +804,7 @@ TEST_CASE("attribute/values")
 		CHECK(results[0] == 10s);
 		CHECK(results[1] == 20s);
 		CHECK(results[2] == failed(turner::errc::unexpected_attribute_length));
-		CHECK(count(lifetimes) == 3);
+		CHECK(std::ranges::distance(lifetimes) == 3);
 
 		CHECK(std::ranges::distance(request.read_each(turner::turn::data)) == 1);
 		CHECK(std::ranges::distance(request.read_each(turner::turn::software)) == 1);
@@ -837,17 +814,17 @@ TEST_CASE("attribute/values")
 	SECTION("turn: malformed fixed-size attribute first")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::refresh_request_malformed_lifetime_first, trailing_size);
-		const auto request = read_as<turner::turn, turner::turn::refresh>(buffer);
+		const auto request = parse<turner::turn>(buffer);
 
 		CHECK(request.read(turner::turn::lifetime) == failed(turner::errc::unexpected_attribute_length));
 		CHECK(request.read_or(turner::turn::lifetime, 1s) == failed(turner::errc::unexpected_attribute_length));
-		CHECK(count(request.read_each(turner::turn::lifetime)) == 2);
+		CHECK(std::ranges::distance(request.read_each(turner::turn::lifetime)) == 2);
 	}
 
 	SECTION("msturn: allocate request")
 	{
 		auto buffer = buffer_of(turner_test::msturn_message::allocate_request, trailing_size);
-		const auto request = read_as<turner::msturn, turner::msturn::allocate>(buffer);
+		const auto request = parse<turner::msturn>(buffer);
 
 		CHECK(request.read(turner::msturn::username) == "alice");
 		CHECK(request.read(turner::msturn::lifetime) == failed(turner::errc::attribute_not_found));
@@ -868,7 +845,7 @@ TEST_CASE("attribute/values")
 	SECTION("msturn: allocate success")
 	{
 		auto buffer = buffer_of(turner_test::msturn_message::allocate_success, trailing_size);
-		const auto success = read_as<turner::msturn, turner::msturn::allocate.success>(buffer);
+		const auto success = parse<turner::msturn>(buffer);
 
 		CHECK(success.read(turner::msturn::lifetime) == 600s);
 		CHECK(success.read(turner::msturn::username) == "alice");
@@ -882,7 +859,7 @@ TEST_CASE("attribute/values")
 	SECTION("msturn: allocate error")
 	{
 		auto buffer = buffer_of(turner_test::msturn_message::allocate_error, trailing_size);
-		const auto error = read_as<turner::msturn, turner::msturn::allocate.error>(buffer);
+		const auto error = parse<turner::msturn>(buffer);
 
 		CHECK(error.read(turner::msturn::nonce) == "nonce");
 		CHECK(error.read(turner::msturn::realm) == "example.org");
@@ -897,14 +874,14 @@ TEST_CASE("attribute/values")
 	SECTION("msturn: ipv6 only address")
 	{
 		auto ipv6_buffer = buffer_of(turner_test::msturn_message::allocate_success_ipv6, trailing_size);
-		const auto ipv6 = read_as<turner::msturn, turner::msturn::allocate.success>(ipv6_buffer);
+		const auto ipv6 = parse<turner::msturn>(ipv6_buffer);
 		CHECK(ipv6.read(turner::msturn::ms_alternate_mapped_address)
 			==
 			turner::transport_address{test_ipv6, stun_port}
 		);
 
 		auto ipv4_buffer = buffer_of(turner_test::msturn_message::allocate_success_ipv4_in_ipv6_only, trailing_size);
-		const auto ipv4 = read_as<turner::msturn, turner::msturn::allocate.success>(ipv4_buffer);
+		const auto ipv4 = parse<turner::msturn>(ipv4_buffer);
 		CHECK(ipv4.read(turner::msturn::ms_alternate_mapped_address)
 			==
 			failed(turner::errc::unexpected_attribute_length)
@@ -914,18 +891,18 @@ TEST_CASE("attribute/values")
 	SECTION("msturn: addresses")
 	{
 		auto send_buffer = buffer_of(turner_test::msturn_message::send_request, trailing_size);
-		const auto send = read_as<turner::msturn, turner::msturn::send_request>(send_buffer);
+		const auto send = parse<turner::msturn>(send_buffer);
 		CHECK(send.read(turner::msturn::destination_address) == stun_address);
 
 		auto data_buffer = buffer_of(turner_test::msturn_message::data_indication, trailing_size);
-		const auto data = read_as<turner::msturn, turner::msturn::data_indication>(data_buffer);
+		const auto data = parse<turner::msturn>(data_buffer);
 		CHECK(data.read(turner::msturn::remote_address) == stun_address);
 	}
 
 	SECTION("msturn: empty values")
 	{
 		auto buffer = buffer_of(turner_test::msturn_message::allocate_request_empty_attributes, trailing_size);
-		const auto request = read_as<turner::msturn, turner::msturn::allocate>(buffer);
+		const auto request = parse<turner::msturn>(buffer);
 
 		CHECK(request.read(turner::msturn::username) == "");
 		CHECK(request.read(turner::msturn::realm) == "");
@@ -938,7 +915,7 @@ TEST_CASE("attribute/values")
 	SECTION("msturn: bytes")
 	{
 		auto buffer = buffer_of(turner_test::msturn_message::send_request, trailing_size);
-		const auto request = read_as<turner::msturn, turner::msturn::send_request>(buffer);
+		const auto request = parse<turner::msturn>(buffer);
 
 		const auto data = request.read(turner::msturn::data);
 		REQUIRE(data);
@@ -952,7 +929,7 @@ TEST_CASE("attribute/list")
 	SECTION("read: present and missing")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::allocate_success, trailing_size);
-		const auto success = read_as<turner::turn, turner::turn::allocate.success>(buffer);
+		const auto success = parse<turner::turn>(buffer);
 
 		constexpr auto list = turner::attributes<
 			turner::turn::xor_relayed_address,
@@ -970,7 +947,7 @@ TEST_CASE("attribute/list")
 	SECTION("read: first occurrence")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::refresh_request_repeated_lifetime, trailing_size);
-		const auto request = read_as<turner::turn, turner::turn::refresh>(buffer);
+		const auto request = parse<turner::turn>(buffer);
 
 		constexpr auto list = turner::attributes<
 			turner::turn::software,
@@ -989,7 +966,7 @@ TEST_CASE("attribute/list")
 	SECTION("read: single attribute list")
 	{
 		auto buffer = buffer_of(turner_test::rfc5769::request, trailing_size);
-		const auto request = read_as<turner::stun, turner::stun::binding.request>(buffer);
+		const auto request = parse<turner::stun>(buffer);
 
 		const auto [username] = request.read(turner::attributes<turner::stun::username>);
 		CHECK(username == "evtj:h6vY");
@@ -998,7 +975,7 @@ TEST_CASE("attribute/list")
 	SECTION("read: nested list")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::allocate_error, trailing_size);
-		const auto error = read_as<turner::turn, turner::turn::allocate.error>(buffer);
+		const auto error = parse<turner::turn>(buffer);
 
 		const auto [username, realm, lifetime] = error.read(turn_list);
 		CHECK(username == failed(turner::errc::attribute_not_found));
@@ -1009,7 +986,7 @@ TEST_CASE("attribute/list")
 	SECTION("read: malformed first occurrence")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::refresh_request_malformed_lifetime_first, trailing_size);
-		const auto request = read_as<turner::turn, turner::turn::refresh>(buffer);
+		const auto request = parse<turner::turn>(buffer);
 
 		constexpr auto list = turner::attributes<turner::turn::lifetime, turner::turn::realm>;
 		const auto [lifetime, realm] = request.read(list);
@@ -1020,7 +997,7 @@ TEST_CASE("attribute/list")
 	SECTION("read: flag")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::allocate_request_dont_fragment, trailing_size);
-		const auto request = read_as<turner::turn, turner::turn::allocate>(buffer);
+		const auto request = parse<turner::turn>(buffer);
 
 		constexpr auto list = turner::attributes<
 			turner::turn::dont_fragment,
@@ -1034,7 +1011,7 @@ TEST_CASE("attribute/list")
 	SECTION("read: msturn")
 	{
 		auto buffer = buffer_of(turner_test::msturn_message::allocate_request, trailing_size);
-		const auto request = read_as<turner::msturn, turner::msturn::allocate>(buffer);
+		const auto request = parse<turner::msturn>(buffer);
 
 		constexpr auto list = turner::attributes<
 			turner::msturn::username,
@@ -1050,7 +1027,7 @@ TEST_CASE("attribute/list")
 	SECTION("unknown: comprehension-required types not listed, each once")
 	{
 		auto buffer = buffer_of(turner_test::stun_message::binding_request_unknown_attributes, trailing_size);
-		const auto request = read_as<turner::stun, turner::stun::binding.request>(buffer);
+		const auto request = parse<turner::stun>(buffer);
 
 		const auto unknown = request.unknown(turner::attributes<turner::stun::username>);
 		CHECK(unknown == turner::attribute_type_list{{0x0024, 0x0025}});
@@ -1060,7 +1037,7 @@ TEST_CASE("attribute/list")
 	SECTION("unknown: all known")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::allocate_request, trailing_size);
-		const auto request = read_as<turner::turn, turner::turn::allocate>(buffer);
+		const auto request = parse<turner::turn>(buffer);
 
 		CHECK_FALSE(request.unknown(turner::attributes<turner::turn::requested_transport>));
 	}
@@ -1068,7 +1045,7 @@ TEST_CASE("attribute/list")
 	SECTION("unknown: declared but not listed")
 	{
 		auto buffer = buffer_of(turner_test::turn_message::allocate_request, trailing_size);
-		const auto request = read_as<turner::turn, turner::turn::allocate>(buffer);
+		const auto request = parse<turner::turn>(buffer);
 
 		CHECK(request.unknown(turner::attributes<turner::turn::lifetime>)
 			==
@@ -1079,7 +1056,7 @@ TEST_CASE("attribute/list")
 	SECTION("unknown: types beyond capacity are dropped")
 	{
 		auto buffer = buffer_of(turner_test::stun_message::binding_request_many_unknown_attributes, trailing_size);
-		const auto request = read_as<turner::stun, turner::stun::binding.request>(buffer);
+		const auto request = parse<turner::stun>(buffer);
 
 		CHECK(request.unknown(turner::attributes<turner::stun::username>)
 			==

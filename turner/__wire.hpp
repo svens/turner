@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <stdexcept>
 
 namespace turner::__wire
 {
@@ -83,8 +84,39 @@ inline bool matches_at (
 	return std::ranges::equal(present.first(size), expected.first(size));
 }
 
-template <uint8_t... Byte>
-inline constexpr std::array<std::byte, sizeof...(Byte)> bytes{std::byte{Byte}...};
+inline constexpr uint8_t invalid_hex_digit = 16;
+
+constexpr uint8_t hex_digit (char c) noexcept
+{
+	if ('0' <= c && c <= '9')
+	{
+		return static_cast<uint8_t>(c - '0');
+	}
+	if ('a' <= c && c <= 'f')
+	{
+		return static_cast<uint8_t>(c - 'a' + 10);
+	}
+	return invalid_hex_digit;
+}
+
+template <size_t N>
+consteval std::array<std::byte, (N - 1) / 2> bytes (const char (&hex)[N])
+{
+	static_assert(N % 2 == 1, "odd number of hex digits");
+
+	std::array<std::byte, (N - 1) / 2> result{};
+	for (size_t i = 0; i < result.size(); ++i)
+	{
+		const auto high = hex_digit(hex[2 * i]);
+		const auto low = hex_digit(hex[2 * i + 1]);
+		if (high == invalid_hex_digit || low == invalid_hex_digit)
+		{
+			throw std::invalid_argument{"invalid hex digit"};
+		}
+		result[i] = static_cast<std::byte>((high << 4) | low);
+	}
+	return result;
+}
 
 template <typename Protocol>
 constexpr size_t attributes_offset = (std::max)(

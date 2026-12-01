@@ -179,11 +179,11 @@ pal::result<stun::integrity_key> stun::sha256_key (const integrity_credentials &
 	});
 }
 
-pal::result<parsed_message<stun>> stun::parse (std::span<std::byte> buffer, size_t received) noexcept
+pal::result<message_reader<stun>> stun::parse (std::span<std::byte> buffer, size_t received) noexcept
 {
 	return __stun::parse(buffer, received).transform([&](uint16_t attributes_end) noexcept
 	{
-		return parsed_message<stun>{buffer, attributes_end};
+		return message_reader<stun>{buffer, attributes_end};
 	});
 }
 

@@ -4,19 +4,18 @@
 #include <turner/stun.hpp>
 #include <pal/crypto/hash.hpp>
 #include <pal/fuzz.hpp>
-#include <pal/result.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <tuple>
 #include <string_view>
-#include <utility>
 
 namespace
 {
 
 using turner::stun;
 using turner_fuzz::require;
+using turner_fuzz::valid;
 
 constexpr size_t max_input = stun::header_size + 0xffff;
 
@@ -37,12 +36,6 @@ const turner::integrity_credentials credentials
 	.nonce = "",
 	.password = "pass",
 };
-
-stun::integrity_key valid (pal::result<stun::integrity_key> &&key)
-{
-	require(key.has_value());
-	return std::move(*key);
-}
 
 pal::crypto::md5_hash::digest_type md5_key ()
 {
@@ -75,16 +68,10 @@ keys_type &keys ()
 	return keys;
 }
 
-template <auto Message>
 void read_message (
-	const turner::parsed_message<stun> &parsed,
+	const turner::message_reader<stun> &parsed,
 	std::span<const std::byte> message)
 {
-	const auto reader = parsed.as(Message);
-	if (!reader)
-	{
-		return;
-	}
 	turner_fuzz::read_attributes<
 		stun::mapped_address,
 		stun::username,
@@ -99,10 +86,10 @@ void read_message (
 		stun::alternate_domain,
 		stun::software,
 		stun::alternate_server
-	>(*reader, message);
+	>(parsed, message);
 	auto &k = keys();
 	turner_fuzz::check_integrity(
-		*reader,
+		parsed,
 		k.sha1,
 		k.sha256,
 		k.md5_key_sha256,
@@ -134,21 +121,7 @@ extern "C" int LLVMFuzzerTestOneInput (const uint8_t *data, std::size_t size)
 
 	const auto parsed = stun::parse(buffer, size);
 	require(parsed.has_value());
-	read_message<stun::binding.request>(*parsed, message);
-	read_message<stun::binding.indication>(*parsed, message);
-	read_message<stun::binding.success>(*parsed, message);
-	read_message<stun::binding.error>(*parsed, message);
+	read_message(*parsed, message);
 	require(turner_fuzz::same_bytes(buffer, input));
-
-	turner_fuzz::check_transitions<stun, stun::binding.request, stun::binding.success, stun::binding.error>(
-		message,
-		keys().sha1,
-		turner::integrity_algorithm::sha1
-	);
-	turner_fuzz::check_transitions<stun, stun::binding.request, stun::binding.success, stun::binding.error>(
-		message,
-		keys().sha256,
-		turner::integrity_algorithm::sha256
-	);
 	return 0;
 }

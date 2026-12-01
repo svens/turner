@@ -2,10 +2,9 @@
 #include <turner/error.hpp>
 #include <turner/integrity.hpp>
 #include <turner/msturn.hpp>
-#include <turner/protocol.hpp>
 #include <turner/reader.hpp>
+#include <turner/session.hpp>
 #include <pal/fuzz.hpp>
-#include <pal/result.hpp>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -14,7 +13,6 @@
 #include <string>
 #include <tuple>
 #include <system_error>
-#include <utility>
 
 namespace
 {
@@ -22,6 +20,7 @@ namespace
 using turner::msturn;
 using turner_fuzz::inside;
 using turner_fuzz::require;
+using turner_fuzz::valid;
 
 constexpr size_t max_input = msturn::header_size + 0xffff;
 
@@ -40,12 +39,6 @@ const turner::integrity_credentials credentials
 	.password = "pass",
 };
 
-msturn::integrity_key valid (pal::result<msturn::integrity_key> &&key)
-{
-	require(key.has_value());
-	return std::move(*key);
-}
-
 keys_type &keys ()
 {
 	static keys_type keys
@@ -62,14 +55,8 @@ keys_type &keys ()
 	return keys;
 }
 
-template <auto Message>
-void read_msturn_message (const turner::parsed_message<msturn> &parsed, std::span<const std::byte> message)
+void read_msturn_message (const turner::message_reader<msturn> &parsed, std::span<const std::byte> message)
 {
-	const auto reader = parsed.as(Message);
-	if (!reader)
-	{
-		return;
-	}
 	turner_fuzz::read_attributes<
 		msturn::mapped_address,
 		msturn::username,
@@ -93,29 +80,8 @@ void read_msturn_message (const turner::parsed_message<msturn> &parsed, std::spa
 		msturn::ms_service_quality,
 		msturn::ms_alternate_mapped_address,
 		msturn::multiplexed_session_id
-	>(*reader, message);
-	turner_fuzz::check_integrity(*reader, keys().sha1, keys().sha256, keys().sha256_long_nonce);
-}
-
-template <auto... Message>
-void read_msturn_messages (const turner::parsed_message<msturn> &parsed, std::span<const std::byte> message)
-{
-	(read_msturn_message<Message>(parsed, message), ...);
-}
-
-template <auto Method>
-void check_method_transitions (std::span<const std::byte> message)
-{
-	turner_fuzz::check_transitions<msturn, Method.request, Method.success, Method.error>(
-		message,
-		keys().sha1,
-		turner::integrity_algorithm::sha1
-	);
-	turner_fuzz::check_transitions<msturn, Method.request, Method.success, Method.error>(
-		message,
-		keys().sha256,
-		turner::integrity_algorithm::sha256
-	);
+	>(parsed, message);
+	turner_fuzz::check_integrity(parsed, keys().sha1, keys().sha256, keys().sha256_long_nonce);
 }
 
 void check_messages (std::span<const std::byte> input)
@@ -129,26 +95,14 @@ void check_messages (std::span<const std::byte> input)
 
 	const auto parsed = msturn::parse(buffer, input.size());
 	require(parsed.has_value());
-	read_msturn_messages<
-		msturn::allocate.request,
-		msturn::allocate.success,
-		msturn::allocate.error,
-		msturn::send_request,
-		msturn::data_indication,
-		msturn::set_active_destination.request,
-		msturn::set_active_destination.success,
-		msturn::set_active_destination.error
-	>(*parsed, message);
+	read_msturn_message(*parsed, message);
 	require(turner_fuzz::same_bytes(buffer, input));
-
-	check_method_transitions<msturn::allocate>(message);
-	check_method_transitions<msturn::set_active_destination>(message);
 }
 
 void check_peek (std::span<const std::byte> input)
 {
 	const auto content = msturn::peek(input);
-	if (content == turner::content::message)
+	if (content == turner::session_content::message)
 	{
 		auto buffer = turner_fuzz::copy_of(input);
 		const auto parsed = msturn::parse(buffer, buffer.size());
@@ -157,12 +111,12 @@ void check_peek (std::span<const std::byte> input)
 			&& !turner_fuzz::failed_with(parsed.error(), turner::errc::invalid_magic_cookie)
 		));
 	}
-	else if (content == turner::content::data)
+	else if (content == turner::session_content::data)
 	{
 		const auto packet = msturn::parse_mturn_data(input, input.size());
 		require(packet.has_value() && packet->size() == input.size());
 	}
-	require(content != turner::content::need_more);
+	require(content != turner::session_content::need_more);
 }
 
 void check_frames (std::span<const std::byte> input)

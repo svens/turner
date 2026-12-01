@@ -8,10 +8,9 @@
 #include <turner/__wire.hpp>
 #include <turner/attribute.hpp>
 #include <turner/error.hpp>
-#include <turner/method.hpp>
-#include <turner/protocol.hpp>
 #include <turner/protocol_error.hpp>
 #include <turner/reader.hpp>
+#include <turner/session.hpp>
 #include <turner/stun.hpp>
 #include <turner/value.hpp>
 #include <pal/packed_struct.hpp>
@@ -148,24 +147,6 @@ struct turn: stun
 		}
 	};
 
-	/// Allocate
-	static constexpr auto allocate = request<turn, 0x003>;
-
-	/// Refresh
-	static constexpr auto refresh = request<turn, 0x004>;
-
-	/// Send indication
-	static constexpr auto send_indication = indication<turn, 0x006>;
-
-	/// Data indication
-	static constexpr auto data_indication = indication<turn, 0x007>;
-
-	/// CreatePermission
-	static constexpr auto create_permission = request<turn, 0x008>;
-
-	/// ChannelBind
-	static constexpr auto channel_bind = request<turn, 0x009>;
-
 	/// CHANNEL-NUMBER
 	/// \see https://datatracker.ietf.org/doc/html/rfc8656#section-18.1
 	static constexpr auto channel_number = attribute<turn, channel_number_value, 0x000c>;
@@ -207,7 +188,7 @@ struct turn: stun
 	static constexpr auto address_error_code = attribute<turn, address_error_code_value, 0x8001>;
 
 	/// \copydoc stun::parse
-	[[nodiscard]] static pal::result<parsed_message<turn>> parse (
+	[[nodiscard]] static pal::result<message_reader<turn>> parse (
 		std::span<std::byte> buffer,
 		size_t received
 	) noexcept;
@@ -227,9 +208,10 @@ struct turn: stun
 
 	/// Return what \a bytes, which hold only received bytes, start with, by first byte: STUN or TURN message,
 	/// ChannelData or other. Nothing is validated: use parse() or parse_channel_data() next. Empty \a bytes is
-	/// content::need_more. On stream, content::other cannot be skipped, so session cannot continue.
+	/// session_content::need_more. On stream, session_content::other cannot be skipped, so session cannot
+	/// continue.
 	/// \see https://datatracker.ietf.org/doc/html/rfc8656#section-12
-	[[nodiscard]] static content peek (std::span<const std::byte> bytes) noexcept;
+	[[nodiscard]] static session_content peek (std::span<const std::byte> bytes) noexcept;
 
 	/// Validated ChannelData message. Created by parse_channel_data().
 	class channel_data

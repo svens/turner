@@ -1,10 +1,7 @@
 #include <turner/test.hpp>
 #include <turner/msturn.hpp>
 #include <turner/error.hpp>
-#include <turner/method.hpp>
-#include <turner/protocol.hpp>
-#include <turner/stun.hpp>
-#include <turner/turn.hpp>
+#include <turner/session.hpp>
 #include <turner/value.hpp>
 #include <pal/net/ip/address_v6.hpp>
 #include <pal/net/ip/port_type.hpp>
@@ -24,12 +21,10 @@
 namespace
 {
 
-using turner::content;
+using turner::session_content;
 using turner::msturn;
-using turner::stun;
-using turner::turn;
-using turner_test::as_bytes;
 using turner_test::buffer_of;
+using turner_test::check_only_frame_written;
 using turner_test::failed;
 using turner_test::filler;
 using turner_test::hex;
@@ -37,19 +32,8 @@ using turner_test::make_buffer;
 using turner_test::msturn_id;
 using turner_test::parse_as;
 using turner_test::peer_address;
+using turner_test::place_payload;
 using turner_test::server_address;
-
-template <auto M>
-concept has_success = requires
-{
-	M.success;
-};
-
-template <auto M>
-concept has_error = requires
-{
-	M.error;
-};
 
 static_assert(sizeof(msturn::transaction_id) == 16);
 static_assert(msturn::transaction_id_offset == 4);
@@ -64,28 +48,6 @@ static_assert(
 );
 static_assert(msturn::header_size == msturn::transaction_id_offset + sizeof(msturn::transaction_id));
 static_assert(msturn::attribute_alignment == 1);
-
-static_assert(msturn::allocate.type == 0x0003);
-static_assert(msturn::allocate.success.type == 0x0103);
-static_assert(msturn::allocate.error.type == 0x0113);
-static_assert(msturn::send_request.type == 0x0004);
-static_assert(msturn::data_indication.type == 0x0115);
-static_assert(msturn::data_indication.indication.type == 0x0115);
-static_assert(turner::message_of<decltype(msturn::data_indication)>::type == 0x0115);
-static_assert(turner::indication<turn, 0x005>.type == 0x0015);
-static_assert(msturn::set_active_destination.type == 0x0006);
-static_assert(msturn::set_active_destination.success.type == 0x0106);
-static_assert(msturn::set_active_destination.error.type == 0x0116);
-
-static_assert(!has_success<msturn::send_request> && !has_error<msturn::send_request>);
-static_assert(!has_success<msturn::data_indication> && !has_error<msturn::data_indication>);
-
-static_assert(turner::message<decltype(msturn::send_request)>);
-static_assert(turner::message<decltype(msturn::data_indication)>);
-
-static_assert(turner::usable_with<decltype(msturn::allocate), msturn>);
-static_assert(!turner::usable_with<decltype(turn::allocate), msturn>);
-static_assert(!turner::usable_with<decltype(stun::binding), msturn>);
 
 static_assert(msturn::pseudo_tls_client_hello_size == 50);
 static_assert(msturn::pseudo_tls_server_hello.size() == 5 + 0x4e);
@@ -146,26 +108,9 @@ constexpr payload_case payload_cases[] =
 	{"abcd", "61626364", "001c", "0028", "00130004" "61626364", "0004", "000c"},
 };
 
-std::span<const std::byte> place_payload (std::vector<std::byte> &buffer, std::string_view payload)
-{
-	const auto bytes = as_bytes(payload);
-	std::ranges::copy(bytes, buffer.begin() + payload_offset);
-	return std::span<const std::byte>{buffer}.subspan(payload_offset, bytes.size());
-}
-
-void check_only_frame_written (std::span<const std::byte> buffer, std::span<const std::byte> frame)
-{
-	const auto before = static_cast<size_t>(frame.data() - buffer.data());
-	CHECK(std::ranges::count(buffer.first(before), filler) == static_cast<std::ptrdiff_t>(before));
-
-	const auto after = buffer.subspan(before + frame.size());
-	CHECK(std::ranges::count(after, filler) == static_cast<std::ptrdiff_t>(after.size()));
-}
-
 constexpr auto pseudo_tls_client_hello = turner_test::bytes(
-	"16030100" "2d010000" "290301"
-	"11121314"
-	"2122232425262728" "3132333435363738" "4142434445464748" "51525354"
+	"16" "0301" "002d" "01" "000029" "0301"
+	"11121314" "21222324252627283132333435363738414243444546474851525354"
 	"00" "0002" "0018" "01" "00"
 );
 
@@ -228,9 +173,9 @@ TEST_CASE("msturn")
 	SECTION("pseudo_tls_server_hello")
 	{
 		const std::span<const std::byte> hello{msturn::pseudo_tls_server_hello};
-		CHECK(hex(hello.first(11)) == "16030100" "4e020000" "460301");
+		CHECK(hex(hello.first(11)) == "16" "0301" "004e" "02" "000046" "0301");
 		CHECK(hex(hello.subspan(43, 1)) == "20");
-		CHECK(hex(hello.subspan(76)) == "0018" "00" "0e000000");
+		CHECK(hex(hello.subspan(76)) == "0018" "00" "0e" "000000");
 	}
 
 	SECTION("peek")
@@ -243,14 +188,14 @@ TEST_CASE("msturn")
 
 		SECTION("message")
 		{
-			CHECK(msturn::peek(minimal_message) == content::message);
-			CHECK(msturn::peek(turner_test::msturn_message::allocate_request) == content::message);
-			CHECK(msturn::peek(turner_test::msturn_message::data_indication) == content::message);
+			CHECK(msturn::peek(minimal_message) == session_content::message);
+			CHECK(msturn::peek(turner_test::msturn_message::allocate_request) == session_content::message);
+			CHECK(msturn::peek(turner_test::msturn_message::data_indication) == session_content::message);
 		}
 
 		SECTION("too short for message")
 		{
-			CHECK(msturn::peek(std::span{minimal_message}.first(27)) == content::other);
+			CHECK(msturn::peek(std::span{minimal_message}.first(27)) == session_content::other);
 		}
 
 		SECTION("wrong cookie")
@@ -259,7 +204,7 @@ TEST_CASE("msturn")
 			CAPTURE(offset);
 			auto bytes = buffer_of(minimal_message);
 			bytes[offset] ^= std::byte{0x01};
-			CHECK(msturn::peek(bytes) == content::other);
+			CHECK(msturn::peek(bytes) == session_content::other);
 		}
 
 		SECTION("message type high bits")
@@ -267,7 +212,7 @@ TEST_CASE("msturn")
 			const auto first = GENERATE(std::byte{0x40}, std::byte{0x80}, std::byte{0xc0});
 			auto bytes = buffer_of(minimal_message);
 			bytes[0] = first;
-			CHECK(msturn::peek(bytes) == content::other);
+			CHECK(msturn::peek(bytes) == session_content::other);
 		}
 
 		SECTION("raw data")
@@ -275,30 +220,30 @@ TEST_CASE("msturn")
 			static constexpr auto dtls = turner_test::bytes(
 				"16fefd00" "00000000" "00000000" "00000000" "00000000" "00000000" "00000000" "00000000"
 			);
-			CHECK(msturn::peek({}) == content::other);
-			CHECK(msturn::peek(turner_test::rfc5769::request) == content::other);
-			CHECK(msturn::peek(dtls) == content::other);
+			CHECK(msturn::peek({}) == session_content::other);
+			CHECK(msturn::peek(turner_test::rfc5769::request) == session_content::other);
+			CHECK(msturn::peek(dtls) == session_content::other);
 		}
 
 		SECTION("mturn packet")
 		{
-			CHECK(msturn::peek(mturn_packet) == content::data);
-			CHECK(msturn::peek(turner_test::bytes("ff100008" "1112131415161718")) == content::data);
+			CHECK(msturn::peek(mturn_packet) == session_content::data);
+			CHECK(msturn::peek(turner_test::bytes("ff100008" "1112131415161718")) == session_content::data);
 		}
 
 		SECTION("not mturn packet")
 		{
-			CHECK(msturn::peek(turner_test::bytes("ff")) == content::other);
-			CHECK(msturn::peek(std::span{mturn_packet}.first(11)) == content::other);
-			CHECK(msturn::peek(std::span{mturn_packet}.first(14)) == content::other);
+			CHECK(msturn::peek(turner_test::bytes("ff")) == session_content::other);
+			CHECK(msturn::peek(std::span{mturn_packet}.first(11)) == session_content::other);
+			CHECK(msturn::peek(std::span{mturn_packet}.first(14)) == session_content::other);
 			static constexpr auto wrong_channel = turner_test::bytes(
 				"ff11000b" "1112131415161718" "616263"
 			);
 			static constexpr auto wrong_length = turner_test::bytes(
 				"ff10000a" "1112131415161718" "616263"
 			);
-			CHECK(msturn::peek(wrong_channel) == content::other);
-			CHECK(msturn::peek(wrong_length) == content::other);
+			CHECK(msturn::peek(wrong_channel) == session_content::other);
+			CHECK(msturn::peek(wrong_length) == session_content::other);
 		}
 	}
 
@@ -419,7 +364,7 @@ TEST_CASE("msturn")
 		CAPTURE(c.payload);
 
 		auto buffer = make_buffer(128);
-		const auto payload = place_payload(buffer, c.payload);
+		const auto payload = place_payload(buffer, payload_offset, c.payload);
 		const auto frame = msturn::make_frame(buffer, kind, payload);
 
 		std::string expected{kind == msturn::frame_kind::control ? "0200" : "0300"};
@@ -515,7 +460,7 @@ TEST_CASE("msturn")
 			CAPTURE(c.payload);
 
 			auto buffer = make_buffer(128);
-			const auto payload = place_payload(buffer, c.payload);
+			const auto payload = place_payload(buffer, payload_offset, c.payload);
 			const auto packet = msturn::make_mturn_data(buffer, session_id, payload);
 
 			std::string expected{"ff10"};
@@ -536,7 +481,7 @@ TEST_CASE("msturn")
 			CAPTURE(id_distance);
 
 			auto buffer = make_buffer(128);
-			const auto payload = place_payload(buffer, "abc");
+			const auto payload = place_payload(buffer, payload_offset, "abc");
 			const auto id_bytes = std::span{buffer}.subspan(payload_offset - id_distance).first<8>();
 			std::ranges::copy(session_id, id_bytes.begin());
 
@@ -558,7 +503,7 @@ TEST_CASE("msturn")
 		const size_t prefix = ipv6 ? 56 : 44;
 
 		auto buffer = make_buffer(128);
-		const auto payload = place_payload(buffer, c.payload);
+		const auto payload = place_payload(buffer, payload_offset, c.payload);
 		const auto message = msturn::make_data_indication(buffer, msturn_id, peer, payload);
 
 		std::string expected{"0115"};
@@ -572,7 +517,7 @@ TEST_CASE("msturn")
 		check_only_frame_written(buffer, message);
 
 		std::vector<std::byte> copy;
-		const auto indication = parse_as<msturn, msturn::data_indication>(message, copy);
+		const auto indication = parse_as<msturn>(message, copy);
 		CHECK(indication.transaction_id() == msturn_id);
 		CHECK(indication.read(msturn::remote_address) == peer);
 		const auto data = indication.read(msturn::data);
@@ -583,7 +528,7 @@ TEST_CASE("msturn")
 	SECTION("make_data_indication: existing vector")
 	{
 		auto buffer = make_buffer(128);
-		const auto payload = place_payload(buffer, "abc");
+		const auto payload = place_payload(buffer, payload_offset, "abc");
 		CHECK(hex(msturn::make_data_indication(buffer, msturn_id, server_address, payload))
 			==
 			hex(turner_test::msturn_message::data_indication)
@@ -605,7 +550,7 @@ TEST_CASE("msturn")
 		const auto parsed = msturn::parse_frame(frame, frame.size());
 		REQUIRE(parsed);
 		std::vector<std::byte> copy;
-		const auto indication = parse_as<msturn, msturn::data_indication>(parsed->payload(), copy);
+		const auto indication = parse_as<msturn>(parsed->payload(), copy);
 		const auto data = indication.read(msturn::data);
 		REQUIRE(data);
 		CHECK(data->size() == msturn::max_payload);

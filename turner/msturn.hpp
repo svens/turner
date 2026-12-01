@@ -8,10 +8,9 @@
 #include <turner/__wire.hpp>
 #include <turner/attribute.hpp>
 #include <turner/integrity.hpp>
-#include <turner/method.hpp>
-#include <turner/protocol.hpp>
 #include <turner/protocol_error.hpp>
 #include <turner/reader.hpp>
+#include <turner/session.hpp>
 #include <turner/value.hpp>
 #include <pal/packed_struct.hpp>
 #include <pal/result.hpp>
@@ -24,16 +23,6 @@
 
 namespace turner
 {
-
-struct msturn;
-
-namespace __method
-{
-
-template <>
-inline constexpr uint16_t wire_type<msturn, 0x005, message_class::indication> = 0x0115;
-
-} // namespace __method
 
 namespace __msturn
 {
@@ -82,7 +71,7 @@ struct msturn
 	static constexpr size_t cookie_offset = header_size;
 
 	/// Magic Cookie: attribute following message header, with its type and length fields
-	static constexpr auto cookie = __wire::bytes<0x00, 0x0f, 0x00, 0x04, 0x72, 0xc6, 0x4b, 0xc6>;
+	static constexpr auto cookie = __wire::bytes("000f0004" "72c64bc6");
 
 	/// Attribute padding boundary
 	static constexpr size_t attribute_alignment = 1;
@@ -340,18 +329,6 @@ struct msturn
 		static constexpr size_t min_size = endpoint_value::max_size;
 	};
 
-	/// Allocate
-	static constexpr auto allocate = request<msturn, 0x003>;
-
-	/// Send Request: request without responses
-	static constexpr auto send_request = method<msturn, 0x004, message_class::request>;
-
-	/// Data Indication
-	static constexpr auto data_indication = indication<msturn, 0x005>;
-
-	/// Set Active Destination
-	static constexpr auto set_active_destination = request<msturn, 0x006>;
-
 	/// Mapped Address
 	/// \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn/735464a2-28e3-423f-8b65-19dd4b4dbc52
 	static constexpr auto mapped_address = attribute<msturn, endpoint_value, 0x0001>;
@@ -461,10 +438,10 @@ struct msturn
 		) noexcept;
 
 		template <typename>
-		friend class basic_message_reader;
+		friend class message_reader;
 
 		template <typename>
-		friend class basic_message_writer;
+		friend class message_writer;
 	};
 
 	/// Key of Message Integrity
@@ -490,9 +467,9 @@ struct msturn
 	///
 	/// Checks message structure only (header, Magic Cookie, attribute layout, Message Integrity length and
 	/// position), not whether message type or attributes are known. Fails with errc::incomplete if \a received
-	/// bytes do not hold whole message. Bytes following the message are ignored: use parsed_message::size() to
+	/// bytes do not hold whole message. Bytes following the message are ignored: use message_reader::size() to
 	/// find them.
-	[[nodiscard]] static pal::result<parsed_message<msturn>> parse (
+	[[nodiscard]] static pal::result<message_reader<msturn>> parse (
 		std::span<std::byte> buffer,
 		size_t received
 	) noexcept;
@@ -503,19 +480,14 @@ struct msturn
 	/// Pseudo-TLS record with ServerHello and ServerHelloDone, the reply to pseudo-TLS ClientHello. It is not
 	/// framed. Time and random value are constant, while specification says server should send current time and
 	/// generated random value.
-	static constexpr auto pseudo_tls_server_hello = __wire::bytes<
-		0x16, 0x03, 0x01, 0x00, 0x4e, 0x02, 0x00, 0x00,
-		0x46, 0x03, 0x01, 0x94, 0x86, 0xbb, 0x57, 0x42,
-		0xb0, 0x78, 0xd8, 0xc6, 0x2a, 0x0b, 0x59, 0x0b,
-		0x20, 0xad, 0x42, 0xe7, 0x5a, 0xba, 0x9b, 0x5d,
-		0xa7, 0x79, 0xfd, 0x00, 0x00, 0x00, 0x00, 0x00,
-		0x00, 0x00, 0x00, 0x20, 0x42, 0xb0, 0x78, 0xd8,
-		0xc6, 0x2a, 0x0b, 0x59, 0x0b, 0x20, 0xad, 0x42,
-		0xe7, 0x5a, 0xba, 0x9b, 0x5d, 0xa7, 0x79, 0xfd,
-		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-		0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0x00, 0x0e,
-		0x00, 0x00, 0x00
-	>;
+	static constexpr auto pseudo_tls_server_hello = __wire::bytes(
+		"16" "0301" "004e"
+		"02" "000046" "0301"
+		"9486bb57" "42b078d8c62a0b590b20ad42e75aba9b5da779fd0000000000000000"
+		"20" "42b078d8c62a0b590b20ad42e75aba9b5da779fd000000000000000000000000"
+		"0018" "00"
+		"0e" "000000"
+	);
 
 	/// Check whether \a bytes received first on TCP connection start with pseudo-TLS ClientHello. Fails with
 	/// errc::unexpected_message_type as soon as a field with value required by specification differs, and with
@@ -540,9 +512,9 @@ struct msturn
 	static constexpr size_t max_payload = 0xffff - (max_headroom - frame_header_size);
 
 	/// Return what \a datagram is: message with Magic Cookie, Multiplexed TURN packet or other, which is raw data
-	/// of any content. \a datagram must be whole, so content::need_more is not returned and empty \a datagram is
-	/// content::other. On TCP, use parse_frame() instead.
-	[[nodiscard]] static content peek (std::span<const std::byte> datagram) noexcept;
+	/// of any content. \a datagram must be whole, so session_content::need_more is not returned and empty
+	/// \a datagram is session_content::other. On TCP, use parse_frame() instead.
+	[[nodiscard]] static session_content peek (std::span<const std::byte> datagram) noexcept;
 
 	/// Type of data in TCP frame
 	enum class frame_kind: uint8_t

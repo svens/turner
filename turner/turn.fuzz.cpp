@@ -1,17 +1,15 @@
 #include <turner/fuzz.hpp>
 #include <turner/error.hpp>
 #include <turner/integrity.hpp>
-#include <turner/protocol.hpp>
 #include <turner/reader.hpp>
+#include <turner/session.hpp>
 #include <turner/stun.hpp>
 #include <turner/turn.hpp>
 #include <pal/fuzz.hpp>
-#include <pal/result.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <tuple>
-#include <utility>
 
 namespace
 {
@@ -20,6 +18,7 @@ using turner::stun;
 using turner::turn;
 using turner_fuzz::inside;
 using turner_fuzz::require;
+using turner_fuzz::valid;
 
 constexpr size_t max_input = turn::header_size + 0xffff;
 
@@ -37,12 +36,6 @@ const turner::integrity_credentials credentials
 	.password = "pass",
 };
 
-turn::integrity_key valid (pal::result<turn::integrity_key> &&key)
-{
-	require(key.has_value());
-	return std::move(*key);
-}
-
 keys_type &keys ()
 {
 	static keys_type keys
@@ -53,14 +46,8 @@ keys_type &keys ()
 	return keys;
 }
 
-template <auto Message>
-void read_turn_message (const turner::parsed_message<turn> &parsed, std::span<const std::byte> message)
+void read_turn_message (const turner::message_reader<turn> &parsed, std::span<const std::byte> message)
 {
-	const auto reader = parsed.as(Message);
-	if (!reader)
-	{
-		return;
-	}
 	turner_fuzz::read_attributes<
 		stun::mapped_address,
 		stun::username,
@@ -85,29 +72,8 @@ void read_turn_message (const turner::parsed_message<turn> &parsed, std::span<co
 		turn::dont_fragment,
 		turn::additional_address_family,
 		turn::address_error_code
-	>(*reader, message);
-	turner_fuzz::check_integrity(*reader, keys().sha1, keys().sha256);
-}
-
-template <auto... Message>
-void read_turn_messages (const turner::parsed_message<turn> &parsed, std::span<const std::byte> message)
-{
-	(read_turn_message<Message>(parsed, message), ...);
-}
-
-template <auto Method>
-void check_method_transitions (std::span<const std::byte> message)
-{
-	turner_fuzz::check_transitions<turn, Method.request, Method.success, Method.error>(
-		message,
-		keys().sha1,
-		turner::integrity_algorithm::sha1
-	);
-	turner_fuzz::check_transitions<turn, Method.request, Method.success, Method.error>(
-		message,
-		keys().sha256,
-		turner::integrity_algorithm::sha256
-	);
+	>(parsed, message);
+	turner_fuzz::check_integrity(parsed, keys().sha1, keys().sha256);
 }
 
 void check_messages (std::span<const std::byte> input)
@@ -121,37 +87,8 @@ void check_messages (std::span<const std::byte> input)
 
 	const auto parsed = turn::parse(buffer, input.size());
 	require(parsed.has_value());
-	read_turn_messages<
-		turn::allocate.request,
-		turn::allocate.success,
-		turn::allocate.error,
-		turn::refresh.request,
-		turn::refresh.success,
-		turn::refresh.error,
-		turn::create_permission.request,
-		turn::create_permission.success,
-		turn::create_permission.error,
-		turn::channel_bind.request,
-		turn::channel_bind.success,
-		turn::channel_bind.error,
-		turn::send_indication,
-		turn::data_indication
-	>(*parsed, message);
-	if (const auto binding = parsed->as(turn::binding.request))
-	{
-		turner_fuzz::read_attributes<
-			stun::username,
-			stun::software,
-			stun::xor_mapped_address
-		>(*binding, message);
-	}
+	read_turn_message(*parsed, message);
 	require(turner_fuzz::same_bytes(buffer, input));
-
-	check_method_transitions<turn::allocate>(message);
-	check_method_transitions<turn::refresh>(message);
-	check_method_transitions<turn::create_permission>(message);
-	check_method_transitions<turn::channel_bind>(message);
-	check_method_transitions<turn::binding>(message);
 }
 
 void check_channel_data (std::span<const std::byte> input)
@@ -198,7 +135,7 @@ void check_channel_data (std::span<const std::byte> input)
 
 	if (input.size() >= 4)
 	{
-		const bool is_data = turn::peek(input) == turner::content::data;
+		const bool is_data = turn::peek(input) == turner::session_content::data;
 		const bool channel_ok = datagram || !turner_fuzz::failed_with(
 			datagram.error(),
 			turner::errc::unexpected_message_type

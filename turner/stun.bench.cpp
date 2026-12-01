@@ -1,20 +1,20 @@
-// Benchmark results (2026-11-19, ninja bench)
+// Benchmark results
 //
-// benchmark                                      macOS/clang   Linux/GCC   Windows/MSVC
-// binding_request/parse                               5.6 ns      5.8 ns        10.3 ns
-// binding_request_fingerprint/parse                  16.8 ns     21.6 ns        26.1 ns
-// authenticated_binding_request<sha1>/parse          11.3 ns     15.1 ns        14.3 ns
-// authenticated_binding_request<sha1>/read           15.1 ns     18.3 ns        24.2 ns
-// authenticated_binding_request<sha1>/verify        257.9 ns    270.8 ns       317.4 ns
-// authenticated_binding_request<sha256>/parse        12.1 ns     15.7 ns        14.8 ns
-// authenticated_binding_request<sha256>/read         15.5 ns     20.0 ns        25.1 ns
-// authenticated_binding_request<sha256>/verify      444.4 ns    437.0 ns       448.9 ns
-// binding_success<peer_address>/parse                40.0 ns     47.5 ns        48.9 ns
-// binding_success<peer_address>/read                 66.9 ns     58.3 ns        72.6 ns
-// binding_success<peer_address>/verify              269.4 ns    265.5 ns       327.0 ns
-// binding_success<ipv6_address>/parse                52.6 ns     50.9 ns        59.9 ns
-// binding_success<ipv6_address>/read                 76.5 ns     66.0 ns        88.5 ns
-// binding_success<ipv6_address>/verify              341.7 ns    325.1 ns       421.5 ns
+// benchmark                                      Linux/GCC   macOS/clang   Windows/MSVC
+// binding_request/parse                             5.8 ns        5.9 ns        10.1 ns
+// binding_request_fingerprint/parse                20.0 ns       18.0 ns        27.5 ns
+// authenticated_binding_request<sha1>/parse        14.2 ns       12.2 ns        14.2 ns
+// authenticated_binding_request<sha1>/read         18.6 ns       15.1 ns        26.9 ns
+// authenticated_binding_request<sha1>/verify      274.9 ns      261.2 ns       312.5 ns
+// authenticated_binding_request<sha256>/parse      14.1 ns       12.8 ns        14.4 ns
+// authenticated_binding_request<sha256>/read       18.6 ns       16.0 ns        26.3 ns
+// authenticated_binding_request<sha256>/verify    432.0 ns      428.7 ns       445.0 ns
+// binding_success<peer_address>/parse              41.0 ns       40.5 ns        50.2 ns
+// binding_success<peer_address>/read               55.2 ns       63.9 ns        74.9 ns
+// binding_success<peer_address>/verify            268.8 ns      271.8 ns       318.5 ns
+// binding_success<ipv6_address>/parse              45.9 ns       49.8 ns        61.3 ns
+// binding_success<ipv6_address>/read               64.7 ns       75.8 ns        90.0 ns
+// binding_success<ipv6_address>/verify            337.4 ns      340.1 ns       429.0 ns
 
 #include <turner/bench.hpp>
 #include <turner/attribute.hpp>
@@ -29,13 +29,13 @@
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace
 {
 
 using turner::stun;
-using turner_bench::reader_of;
 using turner_bench::sha1;
 using turner_bench::sha256;
 using turner_bench::written;
@@ -54,30 +54,30 @@ constexpr turner::transport_address ipv6_address
 
 struct binding_request
 {
-	static constexpr auto entity = stun::binding.request;
+	static constexpr uint16_t type = 0x0001;
 
 	static std::vector<std::byte> make ()
 	{
 		std::vector<std::byte> buffer(256);
-		return written(turner::message_writer<entity>{buffer, stun_id}.finish());
+		return written(turner::message_writer<stun>{buffer, type, stun_id}.finish());
 	}
 };
 
 struct binding_request_fingerprint
 {
-	static constexpr auto entity = stun::binding.request;
+	static constexpr uint16_t type = 0x0001;
 
 	static std::vector<std::byte> make ()
 	{
 		std::vector<std::byte> buffer(256);
-		return written(turner::message_writer<entity>{buffer, stun_id}.finish(stun::fingerprint));
+		return written(turner::message_writer<stun>{buffer, type, stun_id}.finish(stun::fingerprint));
 	}
 };
 
 template <turner::integrity_algorithm Algorithm>
 struct authenticated_binding_request
 {
-	static constexpr auto entity = stun::binding.request;
+	static constexpr uint16_t type = 0x0001;
 	static constexpr auto attributes = turner::attributes<stun::username>;
 
 	static stun::integrity_key key ()
@@ -89,14 +89,18 @@ struct authenticated_binding_request
 	{
 		auto integrity = key();
 		std::vector<std::byte> buffer(256);
-		return written(turner::message_writer<entity>{buffer, stun_id}.write(stun::username, "user").finish(integrity));
+		return written(
+			turner::message_writer<stun>{buffer, type, stun_id}
+				.write(stun::username, "user")
+				.finish(integrity)
+		);
 	}
 };
 
 template <const turner::transport_address &Mapped>
 struct binding_success
 {
-	static constexpr auto entity = stun::binding.success;
+	static constexpr uint16_t type = 0x0101;
 	static constexpr auto attributes = turner::attributes<stun::xor_mapped_address, stun::software>;
 
 	static stun::integrity_key key ()
@@ -108,10 +112,8 @@ struct binding_success
 	{
 		auto integrity = key();
 		std::vector<std::byte> buffer(256);
-		const auto request = turner::message_writer<stun::binding.request>{buffer, stun_id}.finish();
-		REQUIRE(request);
 		return written(
-			stun::parse(buffer, request->size()).value().as(stun::binding.request).value().to_success()
+			turner::message_writer<stun>{buffer, type, stun_id}
 				.write(stun::software, "test vector")
 				.write(stun::xor_mapped_address, Mapped)
 				.finish(integrity, stun::fingerprint)
@@ -138,19 +140,19 @@ TEMPLATE_TEST_CASE("stun", "[!benchmark]",
 	{
 		BENCHMARK("read")
 		{
-			return reader_of<TestType::entity>(message).read(TestType::attributes);
+			return turner_bench::parse<stun>(message).read(TestType::attributes);
 		};
 	}
 
 	if constexpr (requires { TestType::key(); })
 	{
 		auto key = TestType::key();
-		const auto reader = reader_of<TestType::entity>(message);
-		REQUIRE(reader.verify(key));
+		const auto parsed = turner_bench::parse<stun>(message);
+		REQUIRE(parsed.verify(key));
 
 		BENCHMARK("verify")
 		{
-			return reader.verify(key);
+			return parsed.verify(key);
 		};
 	}
 }

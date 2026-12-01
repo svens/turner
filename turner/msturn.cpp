@@ -2,8 +2,8 @@
 #include <turner/__wire.hpp>
 #include <turner/error.hpp>
 #include <turner/integrity.hpp>
-#include <turner/protocol.hpp>
 #include <turner/reader.hpp>
+#include <turner/session.hpp>
 #include <turner/value.hpp>
 #include <turner/writer.hpp>
 #include <pal/crypto/hmac.hpp>
@@ -21,6 +21,8 @@ namespace turner
 
 namespace
 {
+
+constexpr uint16_t data_indication_type = 0x0115;
 
 struct header_and_cookie
 {
@@ -50,11 +52,9 @@ constexpr uint16_t mturn_channel_id = 0xff10;
 constexpr size_t mturn_session_id_size = msturn::mturn_session_id::extent;
 constexpr unsigned frame_kind_shift = 8;
 
-constexpr auto pseudo_tls_hello_start = __wire::bytes<
-	0x16, 0x03, 0x01, 0x00, 0x2d, 0x01, 0x00, 0x00, 0x29, 0x03, 0x01
->;
+constexpr auto pseudo_tls_hello_start = __wire::bytes("16" "0301" "002d" "01" "000029" "0301");
 constexpr size_t pseudo_tls_hello_end_offset = 43;
-constexpr auto pseudo_tls_hello_end = __wire::bytes<0x00, 0x00, 0x02, 0x00, 0x18, 0x01, 0x00>;
+constexpr auto pseudo_tls_hello_end = __wire::bytes("00000200" "180100");
 
 static_assert(pseudo_tls_hello_end_offset + pseudo_tls_hello_end.size() == msturn::pseudo_tls_client_hello_size);
 
@@ -140,8 +140,8 @@ pal::result<msturn::integrity_key> msturn::sha1_key (const integrity_credentials
 pal::result<msturn::integrity_key> msturn::sha256_key (const integrity_credentials &credentials) noexcept
 {
 	using hmac = pal::crypto::sha256_hmac;
-	static constexpr auto prefix = __wire::bytes<0x01, 'T', 'U', 'R', 'N', 0x00>;
-	static constexpr auto suffix = __wire::bytes<0x00, 0x00, 0x01, 0x00>;
+	static constexpr auto prefix = __wire::bytes("01" "5455524e" "00");
+	static constexpr auto suffix = __wire::bytes("00000100");
 
 	return hmac::one_shot(credentials.nonce.bytes(), credentials.password.bytes())
 		.and_then([&](const auto &initial_key) noexcept
@@ -174,17 +174,17 @@ pal::result<void> msturn::parse_pseudo_tls (std::span<const std::byte> bytes) no
 	return {};
 }
 
-content msturn::peek (std::span<const std::byte> datagram) noexcept
+session_content msturn::peek (std::span<const std::byte> datagram) noexcept
 {
 	if (starts_with_message(datagram))
 	{
-		return content::message;
+		return session_content::message;
 	}
 	if (is_mturn_packet(datagram))
 	{
-		return content::data;
+		return session_content::data;
 	}
-	return content::other;
+	return session_content::other;
 }
 
 pal::result<msturn::frame> msturn::parse_frame (std::span<const std::byte> buffer, size_t received) noexcept
@@ -273,13 +273,14 @@ std::span<const std::byte> msturn::make_data_indication (
 {
 	return __writer::make_data_indication<msturn, decltype(remote_address), decltype(data)>(
 		buffer,
+		data_indication_type,
 		id,
 		peer,
 		payload
 	);
 }
 
-pal::result<parsed_message<msturn>> msturn::parse (std::span<std::byte> buffer, size_t received) noexcept
+pal::result<message_reader<msturn>> msturn::parse (std::span<std::byte> buffer, size_t received) noexcept
 {
 	if (received < sizeof(header_and_cookie))
 	{
@@ -338,7 +339,7 @@ pal::result<parsed_message<msturn>> msturn::parse (std::span<std::byte> buffer, 
 		attributes = next;
 	}
 
-	return parsed_message<msturn>{buffer, attributes_end};
+	return message_reader<msturn>{buffer, attributes_end};
 }
 
 } // namespace turner

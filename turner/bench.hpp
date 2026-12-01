@@ -47,11 +47,10 @@ typename Protocol::integrity_key key ()
 	}
 }
 
-template <auto Entity>
-turner::message_reader<Entity> reader_of (std::vector<std::byte> &message)
+template <typename Protocol>
+turner::message_reader<Protocol> parse (std::vector<std::byte> &message)
 {
-	using protocol = typename turner::message_reader<Entity>::protocol_type;
-	return protocol::parse(message, message.size()).value().as(Entity).value();
+	return Protocol::parse(message, message.size()).value();
 }
 
 } // namespace turner_bench

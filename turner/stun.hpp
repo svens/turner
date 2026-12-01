@@ -9,7 +9,6 @@
 #include <turner/attribute.hpp>
 #include <turner/error.hpp>
 #include <turner/integrity.hpp>
-#include <turner/method.hpp>
 #include <turner/reader.hpp>
 #include <turner/value.hpp>
 #include <pal/packed_struct.hpp>
@@ -77,7 +76,7 @@ struct stun
 	static constexpr size_t cookie_offset = 4;
 
 	/// Magic Cookie
-	static constexpr auto cookie = __wire::bytes<0x21, 0x12, 0xa4, 0x42>;
+	static constexpr auto cookie = __wire::bytes("2112a442");
 
 	/// Attribute padding boundary
 	static constexpr size_t attribute_alignment = 4;
@@ -260,13 +259,6 @@ struct stun
 		}
 	};
 
-	/// Binding
-	static constexpr auto binding = method<
-		stun,
-		0x001,
-		message_class::request_response | message_class::indication
-	>;
-
 	/// MAPPED-ADDRESS
 	/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-14.1
 	static constexpr auto mapped_address = attribute<stun, endpoint_value, 0x0001>;
@@ -327,10 +319,10 @@ struct stun
 		static void write (std::span<std::byte, size> attribute, std::span<const std::byte> covered) noexcept;
 
 		template <typename>
-		friend class basic_message_writer;
+		friend class message_writer;
 	};
 
-	/// FINGERPRINT: pass to basic_message_writer::finish() to append it as last attribute
+	/// FINGERPRINT: pass to message_writer::finish() to append it as last attribute
 	/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-14.7
 	static constexpr fingerprint_type fingerprint{};
 
@@ -355,10 +347,10 @@ struct stun
 		) noexcept;
 
 		template <typename>
-		friend class basic_message_reader;
+		friend class message_reader;
 
 		template <typename>
-		friend class basic_message_writer;
+		friend class message_writer;
 	};
 
 	/// Key of MESSAGE-INTEGRITY and MESSAGE-INTEGRITY-SHA256, usable also with \ref turn messages
@@ -379,10 +371,10 @@ struct stun
 	/// message is built in it. \a received must not exceed \a buffer size.
 	///
 	/// Checks message structure (header, attribute layout), length of integrity attributes that
-	/// basic_message_reader::integrity() considers, and FINGERPRINT when present, not whether message type or
+	/// message_reader::integrity() considers, and FINGERPRINT when present, not whether message type or
 	/// attributes are known. Fails with errc::incomplete if \a received bytes do not hold whole message. Bytes
-	/// following the message are ignored: use parsed_message::size() to find them.
-	[[nodiscard]] static pal::result<parsed_message<stun>> parse (
+	/// following the message are ignored: use message_reader::size() to find them.
+	[[nodiscard]] static pal::result<message_reader<stun>> parse (
 		std::span<std::byte> buffer,
 		size_t received
 	) noexcept;

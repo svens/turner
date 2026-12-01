@@ -145,11 +145,7 @@ public:
 		}
 	}
 
-	byte_buffer (const byte_buffer &that)
-		: byte_buffer{std::span<const std::byte>{that}}
-	{
-	}
-
+	byte_buffer (const byte_buffer &) = delete;
 	byte_buffer (byte_buffer &&) noexcept = default;
 	byte_buffer &operator= (byte_buffer &&) noexcept = default;
 	byte_buffer &operator= (const byte_buffer &) = delete;
@@ -175,11 +171,6 @@ public:
 		return data_.get() + size_;
 	}
 
-	friend bool operator== (const byte_buffer &a, const byte_buffer &b) noexcept
-	{
-		return a.size_ == b.size_ && (a.size_ == 0 || std::memcmp(a.data(), b.data(), a.size_) == 0);
-	}
-
 private:
 
 	std::unique_ptr<std::byte[]> data_;
@@ -194,6 +185,13 @@ inline byte_buffer copy_of (std::span<const std::byte> bytes, size_t tailroom = 
 inline bool failed_with (std::error_code error, turner::errc expected)
 {
 	return error == turner::make_error_code(expected);
+}
+
+template <typename T>
+T valid (pal::result<T> &&result)
+{
+	require(result.has_value());
+	return std::move(*result);
 }
 
 template <auto Attribute, typename Reader>
@@ -290,107 +288,6 @@ template <typename Reader, typename... Key>
 void check_integrity (const Reader &reader, Key &...keys)
 {
 	(check_verify(reader, keys), ...);
-}
-
-template <typename Protocol, auto Request, auto Response, typename Transition, typename Check>
-void check_transition (std::span<const std::byte> message, Transition transition, Check check)
-{
-	if (turner::__wire::type_and_length::read(message).type != Request.type)
-	{
-		return;
-	}
-
-	constexpr size_t tailroom = 512;
-	auto buffer = copy_of(message, tailroom);
-	const auto parsed = Protocol::parse(buffer, message.size());
-	require(parsed.has_value());
-
-	auto request = parsed->as(Request);
-	require(request.has_value());
-	const auto transaction_id = request->transaction_id();
-
-	const auto response = transition(std::move(*request));
-	require(response.has_value());
-
-	auto copy = copy_of(*response);
-	const auto reparsed = Protocol::parse(copy, copy.size());
-	require(reparsed.has_value() && reparsed->size() == copy.size());
-	const auto reader = reparsed->as(Response);
-	require(reader.has_value());
-	require(reader->transaction_id() == transaction_id);
-	check(*reader);
-}
-
-template <typename Protocol, auto Request, auto Success, auto Error, typename Key>
-void check_transitions (std::span<const std::byte> message, Key &key, turner::integrity_algorithm algorithm)
-{
-	check_transition<Protocol, Request, Success>(
-		message,
-		[](auto &&request)
-		{
-			return std::move(request).to_success().finish();
-		},
-		[](const auto &response)
-		{
-			require(response.integrity() == turner::integrity_algorithm::none);
-		}
-	);
-
-	check_transition<Protocol, Request, Success>(
-		message,
-		[&](auto &&request)
-		{
-			return std::move(request).to_success().finish(key);
-		},
-		[&](const auto &response)
-		{
-			require(response.integrity() == algorithm);
-			require(response.verify(key).has_value());
-		}
-	);
-
-	check_transition<Protocol, Request, Error>(
-		message,
-		[&](auto &&request)
-		{
-			return std::move(request).to_error(turner::protocol_errc::bad_request).finish(key);
-		},
-		[&](const auto &response)
-		{
-			const auto error = response.read(Protocol::error_code);
-			require(error && *error == turner::protocol_errc::bad_request);
-			require(response.integrity() == algorithm);
-			require(response.verify(key).has_value());
-		}
-	);
-
-	if constexpr (requires { Protocol::fingerprint; })
-	{
-		check_transition<Protocol, Request, Success>(
-			message,
-			[](auto &&request)
-			{
-				return std::move(request).to_success().finish(Protocol::fingerprint);
-			},
-			[](const auto &response)
-			{
-				require(response.integrity() == turner::integrity_algorithm::none);
-			}
-		);
-
-		check_transition<Protocol, Request, Success>(
-			message,
-			[&](auto &&request)
-			{
-				return std::move(request).to_success().finish(key, Protocol::fingerprint);
-			},
-			[&](const auto &response)
-			{
-				require(response.integrity() == algorithm);
-				require(response.verify(key).has_value());
-			}
-		);
-	}
 }
 
 template <typename Protocol>
