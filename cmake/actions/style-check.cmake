@@ -35,13 +35,13 @@ set(space_indent "\n\t* +[^*\n]")
 set(violations "")
 
 foreach(source IN LISTS
-    turner_codec_sources
-    turner_codec_test_sources
+    turner_sources
+    turner_test_sources
     turner_server_sources
     turner_server_test_sources
     turner_simple_client_sources
     turner_simple_client_test_sources
-    turner_codec_fuzz_sources
+    turner_fuzz_sources
     turner_app_server_sources
 )
     file(READ "${project_root}/${source}" content)

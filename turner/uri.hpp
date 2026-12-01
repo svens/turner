@@ -5,7 +5,7 @@
  * STUN and TURN URI (RFC 7064, RFC 7065) parser and generator
  */
 
-#include <turner/codec/protocol.hpp>
+#include <turner/protocol.hpp>
 #include <pal/net/ip/port_type.hpp>
 #include <pal/result.hpp>
 #include <pal/uri.hpp>
