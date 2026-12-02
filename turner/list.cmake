@@ -3,6 +3,7 @@ list(APPEND turner_sources
 	turner/attribute.hpp
 	turner/error.hpp
 	turner/error.cpp
+	turner/field.hpp
 	turner/integrity.hpp
 	turner/integrity.cpp
 	turner/msturn.hpp
@@ -28,6 +29,7 @@ list(APPEND turner_test_sources
 	turner/test.hpp
 	turner/attribute.test.cpp
 	turner/error.test.cpp
+	turner/field.test.cpp
 	turner/integrity.test.cpp
 	turner/msturn.bench.cpp
 	turner/msturn.test.cpp
