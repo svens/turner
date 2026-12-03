@@ -10,6 +10,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <ranges>
 #include <span>
 #include <type_traits>
 
@@ -35,6 +36,17 @@ concept attribute_value = requires(
 	{ T::read(message, value) } noexcept -> std::same_as<pal::result<typename T::native_type>>;
 	{ T::write(message, out, native) } noexcept -> std::same_as<void>;
 };
+
+namespace __attribute_value
+{
+
+template <typename Native, typename Fallback>
+concept dangling_fallback = std::ranges::range<Fallback>
+	&& std::ranges::borrowed_range<Native>
+	&& !std::ranges::borrowed_range<Fallback>
+	&& std::convertible_to<Fallback, Native>;
+
+} // namespace __attribute_value
 
 /// \a Protocol attribute \a Type with value handled by \a Value
 template <typename Protocol, attribute_value Value, uint16_t Type>

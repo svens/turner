@@ -1,16 +1,21 @@
 #include <turner/test.hpp>
 #include <turner/field.hpp>
+#include <turner/msturn.hpp>
 #include <turner/stun.hpp>
 #include <turner/turn.hpp>
 #include <turner/value.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -39,6 +44,12 @@ concept comparable = requires(const A &a, const B &b)
 	a == b;
 };
 
+template <typename A, typename B>
+concept orderable = requires(const A &a, const B &b)
+{
+	a < b;
+};
+
 using channel = turner::required<turn::channel_number>;
 using lifetime = turner::required<turn::lifetime>;
 using username = turner::required<stun::username>;
@@ -47,6 +58,7 @@ using peer = turner::required<turn::xor_peer_address>;
 using relayed = turner::required<turn::xor_relayed_address>;
 using data = turner::required<turn::data>;
 using transport = turner::required<turn::requested_transport>;
+using bandwidth = turner::required<turner::msturn::bandwidth>;
 
 static_assert(can_require<turn::channel_number>);
 static_assert(can_require<turn::xor_peer_address>);
@@ -74,6 +86,15 @@ static_assert(!std::is_convertible_v<int, transport>);
 static_assert(std::is_convertible_v<const relayed &, peer>);
 static_assert(std::is_convertible_v<const username &, realm>);
 static_assert(!std::is_convertible_v<const lifetime &, channel>);
+static_assert(!std::is_convertible_v<const bandwidth &, channel>);
+static_assert(!std::is_convertible_v<const channel &, bandwidth>);
+
+struct to_int
+{
+	operator int () const noexcept;
+};
+
+static_assert(!std::is_convertible_v<to_int, channel>);
 static_assert(std::is_trivially_copyable_v<channel>);
 static_assert(std::is_copy_assignable_v<channel>);
 
@@ -102,6 +123,29 @@ static_assert(0x4000 == channel{0x4000});
 static_assert(channel{0x4000} != channel{0x4001});
 static_assert(transport{turner::transport_protocol::udp} == turner::transport_protocol::udp);
 static_assert(transport{turner::transport_protocol::udp} != turner::transport_protocol::tcp);
+static_assert(transport{turner::transport_protocol::udp} == transport{turner::transport_protocol::udp});
+static_assert(channel{0x4000} == bandwidth{0x4000U});
+static_assert(bandwidth{0x4000U} == channel{0x4000});
+static_assert(channel{1} == std::optional<int>{1});
+static_assert(std::optional<int>{1} == channel{1});
+
+static_assert(orderable<lifetime, std::chrono::minutes>);
+static_assert(orderable<std::chrono::minutes, lifetime>);
+static_assert(orderable<lifetime, lifetime>);
+static_assert(orderable<channel, channel>);
+static_assert(orderable<channel, int>);
+static_assert(orderable<channel, bandwidth>);
+static_assert(orderable<username, std::string_view>);
+static_assert(!orderable<lifetime, username>);
+static_assert(!orderable<data, data>);
+
+static_assert(lifetime{60s} < 2min);
+static_assert(2min > lifetime{60s});
+static_assert(lifetime{60s} <= lifetime{60s});
+static_assert((lifetime{60s} <=> 1min) == 0);
+static_assert(channel{1} < channel{2});
+static_assert(channel{1} < bandwidth{2U});
+static_assert(bandwidth{1U} < channel{2});
 
 struct content
 {
@@ -131,6 +175,182 @@ static_assert(designated_with_peer<std::chrono::seconds>);
 static_assert(!designated_without_peer<std::chrono::seconds>);
 static_assert(!designated_with_empty_peer<std::chrono::seconds>);
 
+template <auto Attribute>
+concept can_optional = requires
+{
+	typename turner::optional<Attribute>;
+};
+
+template <typename Field, typename Fallback>
+concept has_value_or = requires(const Field &field, Fallback &&fallback)
+{
+	field.value_or(std::forward<Fallback>(fallback));
+};
+
+template <typename Field, typename Fallback>
+concept has_rvalue_value_or = requires(Field &&field, Fallback &&fallback)
+{
+	std::move(field).value_or(std::forward<Fallback>(fallback));
+};
+
+using optional_channel = turner::optional<turn::channel_number>;
+using optional_lifetime = turner::optional<turn::lifetime>;
+using optional_username = turner::optional<stun::username>;
+using optional_peer = turner::optional<turn::xor_peer_address>;
+using optional_relayed = turner::optional<turn::xor_relayed_address>;
+using optional_data = turner::optional<turn::data>;
+using optional_bandwidth = turner::optional<turner::msturn::bandwidth>;
+
+static_assert(can_optional<turn::channel_number>);
+static_assert(!can_optional<turn::dont_fragment>);
+static_assert(!can_optional<42>);
+static_assert(std::same_as<optional_channel::native_type, uint16_t>);
+static_assert(std::derived_from<optional_channel, std::optional<uint16_t>>);
+
+template <typename Field>
+concept has_value = requires(const Field &field)
+{
+	field.value();
+};
+
+template <typename Field>
+concept has_rvalue_value = requires(Field &&field)
+{
+	std::move(field).value();
+};
+
+static_assert(!has_value<optional_channel>);
+static_assert(!has_rvalue_value<optional_channel>);
+
+static_assert(std::is_nothrow_default_constructible_v<optional_channel>);
+static_assert(std::is_convertible_v<uint16_t, optional_channel>);
+static_assert(std::is_convertible_v<int, optional_channel>);
+static_assert(std::is_convertible_v<std::chrono::minutes, optional_lifetime>);
+static_assert(std::is_convertible_v<const char *, optional_username>);
+static_assert(std::is_convertible_v<turner::transport_protocol, turner::optional<turn::requested_transport>>);
+static_assert(std::is_convertible_v<const relayed &, optional_peer>);
+static_assert(std::is_convertible_v<const optional_relayed &, optional_peer>);
+static_assert(std::is_convertible_v<const std::optional<uint16_t> &, optional_channel>);
+static_assert(std::is_convertible_v<const std::optional<std::chrono::minutes> &, optional_lifetime>);
+static_assert(std::is_convertible_v<const std::optional<int> &, optional_channel>);
+static_assert(!std::is_convertible_v<const optional_lifetime &, optional_channel>);
+static_assert(!std::is_convertible_v<std::string_view, optional_channel>);
+static_assert(std::is_convertible_v<std::nullopt_t, optional_lifetime>);
+static_assert(!std::is_convertible_v<const optional_lifetime &, lifetime>);
+static_assert(std::is_convertible_v<const channel &, optional_channel>);
+static_assert(std::is_convertible_v<const bandwidth &, optional_channel>);
+static_assert(std::is_convertible_v<const optional_bandwidth &, optional_channel>);
+static_assert(std::is_assignable_v<optional_lifetime &, std::nullopt_t>);
+static_assert(std::is_assignable_v<optional_lifetime &, std::optional<std::chrono::hours>>);
+static_assert(!std::is_constructible_v<channel, optional_channel>);
+static_assert(std::is_trivially_copyable_v<optional_channel>);
+static_assert(std::is_copy_assignable_v<optional_channel>);
+
+static_assert(std::same_as<decltype(*std::declval<const optional_channel &>()), const uint16_t &>);
+static_assert(
+	std::same_as<decltype(std::declval<const optional_lifetime &>().operator->()), const std::chrono::seconds *>
+);
+static_assert(testable<optional_channel>);
+static_assert(!std::is_convertible_v<optional_channel, bool>);
+static_assert(!std::is_convertible_v<const optional_channel &, const uint16_t &>);
+
+static_assert(has_value_or<optional_lifetime, std::chrono::minutes>);
+static_assert(has_value_or<optional_username, const char *>);
+static_assert(has_value_or<optional_username, std::string &>);
+static_assert(has_value_or<optional_username, std::string_view>);
+static_assert(!has_value_or<optional_username, std::string>);
+static_assert(!has_value_or<optional_data, std::vector<std::byte>>);
+static_assert(has_rvalue_value_or<optional_username, std::string_view>);
+static_assert(!has_rvalue_value_or<optional_username, std::string>);
+static_assert(!has_rvalue_value_or<optional_data, std::vector<std::byte>>);
+
+static_assert(comparable<optional_channel, int>);
+static_assert(comparable<int, optional_channel>);
+static_assert(comparable<optional_channel, optional_channel>);
+static_assert(comparable<optional_channel, std::optional<uint16_t>>);
+static_assert(comparable<std::optional<uint16_t>, optional_channel>);
+static_assert(comparable<optional_lifetime, lifetime>);
+static_assert(comparable<lifetime, optional_lifetime>);
+static_assert(comparable<optional_peer, optional_relayed>);
+static_assert(comparable<optional_peer, relayed>);
+static_assert(comparable<relayed, optional_peer>);
+static_assert(optional_channel{} == std::nullopt);
+static_assert(std::nullopt != optional_channel{0x4000});
+static_assert(!comparable<optional_channel, std::optional<std::string>>);
+static_assert(!comparable<std::optional<std::string>, optional_channel>);
+static_assert(!comparable<optional_data, std::optional<std::span<const std::byte>>>);
+static_assert(comparable<optional_bandwidth, optional_channel>);
+static_assert(comparable<optional_channel, bandwidth>);
+static_assert(comparable<bandwidth, optional_channel>);
+static_assert(comparable<optional_username, std::string_view>);
+static_assert(!comparable<optional_lifetime, username>);
+static_assert(!comparable<optional_lifetime, optional_username>);
+static_assert(!comparable<optional_data, optional_data>);
+
+static_assert(!optional_channel{});
+static_assert(optional_channel{} != 0x4000U);
+static_assert(optional_channel{0x4000} == 0x4000U);
+static_assert(0x4000 == optional_channel{0x4000});
+static_assert(optional_channel{} == optional_channel{});
+static_assert(optional_channel{} != optional_channel{0x4000});
+static_assert(optional_channel{} == std::optional<uint16_t>{});
+static_assert(optional_channel{0x4000} != std::optional<uint16_t>{});
+static_assert(optional_channel{0x4000} == std::optional<uint16_t>{0x4000});
+static_assert(std::optional<uint16_t>{} == optional_channel{});
+static_assert(std::optional<uint16_t>{0x4000} != optional_channel{});
+static_assert(std::optional<uint16_t>{0x4000} == optional_channel{0x4000});
+static_assert(optional_channel{} == std::optional<int>{});
+static_assert(std::optional<int>{} == optional_channel{});
+static_assert(std::optional<int>{0x4000} == optional_channel{0x4000});
+static_assert(std::optional<std::chrono::minutes>{} == optional_lifetime{});
+static_assert(optional_lifetime{60s} == std::optional<std::chrono::minutes>{1min});
+static_assert(optional_channel{} == optional_bandwidth{});
+static_assert(optional_channel{0x4000} != optional_bandwidth{});
+static_assert(optional_channel{0x4000} == optional_bandwidth{0x4000U});
+static_assert(optional_bandwidth{0x4000U} == optional_channel{0x4000});
+static_assert(optional_channel{0x4000} == bandwidth{0x4000U});
+static_assert(bandwidth{0x4000U} != optional_channel{});
+static_assert(bandwidth{100U} == 100);
+static_assert(100 == bandwidth{100U});
+static_assert(optional_bandwidth{100U} == std::optional<int>{100});
+
+static_assert(!orderable<optional_data, optional_data>);
+static_assert(optional_channel{} < optional_channel{1});
+static_assert(optional_channel{1} < optional_channel{2});
+static_assert(optional_channel{1} < optional_bandwidth{2U});
+static_assert(std::optional<int>{} < optional_channel{1});
+static_assert(optional_channel{1} > std::optional<int>{});
+static_assert(optional_channel{} < 0);
+static_assert(optional_lifetime{60s} < 2min);
+static_assert(optional_lifetime{60s} < lifetime{2min});
+static_assert(lifetime{60s} < optional_lifetime{2min});
+static_assert(optional_lifetime{} < lifetime{60s});
+static_assert(!optional_channel{std::optional<uint16_t>{}});
+static_assert(optional_channel{std::optional<uint16_t>{0x4000}} == 0x4000U);
+static_assert(optional_channel{}.value_or(0x4001) == 0x4001);
+static_assert(optional_channel{0x4000}.value_or(0x4001) == 0x4000);
+
+struct optional_content
+{
+	turner::required<turn::xor_peer_address> xor_peer_address;
+	turner::optional<turn::lifetime> lifetime{};
+};
+
+template <typename Peer>
+concept designated_without_lifetime = requires(Peer value)
+{
+	optional_content{.xor_peer_address = value};
+};
+
+template <typename Peer>
+concept designated_with_empty_lifetime = requires(Peer value)
+{
+	optional_content{.xor_peer_address = value, .lifetime = {}};
+};
+
+static_assert(designated_without_lifetime<turner::transport_address>);
+static_assert(designated_with_empty_lifetime<turner::transport_address>);
+
 TEST_CASE("field")
 {
 	SECTION("required")
@@ -150,6 +370,20 @@ TEST_CASE("field")
 		CHECK(name == "user"sv);
 		name = "other";
 		CHECK(*name == "other"sv);
+		CHECK(name == "other");
+		CHECK("other" == name);
+		const std::string owner = "other";
+		CHECK(name == owner);
+		CHECK(name < "user"sv);
+
+		const channel number{0x4000};
+		CHECK(number == 0x4000);
+		CHECK(0x4000 == number);
+		CHECK(number < 0x4001);
+		const transport protocol{turner::transport_protocol::udp};
+		CHECK(protocol == turner::transport_protocol::udp);
+		CHECK(turner::transport_protocol::udp == protocol);
+		CHECK(value.lifetime < 11min);
 
 		CHECK(value.lifetime == value.lifetime);
 		CHECK(value.lifetime != lifetime{60s});
@@ -161,6 +395,64 @@ TEST_CASE("field")
 
 		const realm other = name;
 		CHECK(other == name);
+	}
+
+	SECTION("optional")
+	{
+		optional_content value{.xor_peer_address = peer_address};
+		CHECK_FALSE(value.lifetime);
+		CHECK(value.lifetime != 600s);
+		CHECK(value.lifetime.value_or(10min) == 600s);
+
+		value.lifetime = 10min;
+		REQUIRE(value.lifetime);
+		CHECK(*value.lifetime == 600s);
+		CHECK(value.lifetime == 600s);
+		CHECK(600s == value.lifetime);
+		CHECK(value.lifetime.value_or(1min) == 600s);
+		CHECK(value.lifetime == lifetime{600s});
+
+		value.lifetime = {};
+		CHECK_FALSE(value.lifetime);
+
+		const std::optional<std::chrono::seconds> none;
+		value.lifetime = none;
+		CHECK_FALSE(value.lifetime);
+		CHECK(value.lifetime == none);
+
+		const std::optional<std::chrono::seconds> some = 60s;
+		value.lifetime = some;
+		CHECK(value.lifetime == some);
+		CHECK(value.lifetime != none);
+		CHECK(some == value.lifetime);
+		CHECK(none != value.lifetime);
+
+		value.lifetime = std::nullopt;
+		CHECK_FALSE(value.lifetime);
+		CHECK(none == value.lifetime);
+
+		const optional_relayed address{{peer_address.address, peer_address.port}};
+		const optional_peer peer = address;
+		REQUIRE(peer);
+		CHECK(peer->port == peer_address.port);
+		CHECK(peer == address);
+		CHECK(peer == value.xor_peer_address);
+		CHECK(optional_peer{} == optional_relayed{});
+		CHECK(peer != optional_relayed{});
+
+		optional_peer assigned;
+		assigned = address;
+		CHECK(assigned == address);
+
+		const relayed required_address{{peer_address.address, peer_address.port}};
+		optional_peer other;
+		other = required_address;
+		CHECK(other == required_address);
+		CHECK(required_address == other);
+
+		const std::string owner = "user";
+		const optional_username name;
+		CHECK(name.value_or(owner) == "user"sv);
 	}
 }
 

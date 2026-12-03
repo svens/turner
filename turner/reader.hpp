@@ -271,11 +271,9 @@ public:
 
 	/// Not available: value of attribute refers to bytes it does not own, \a fallback temporary would be
 	/// destroyed while returned value still refers to it.
-	template <typename P, attribute_value V, uint16_t Type, std::ranges::range Fallback>
+	template <typename P, attribute_value V, uint16_t Type, typename Fallback>
 		requires usable_with<attribute_type<P, V, Type>, Protocol>
-			&& std::ranges::borrowed_range<typename V::native_type>
-			&& (!std::ranges::borrowed_range<Fallback>)
-			&& std::convertible_to<Fallback, typename V::native_type>
+			&& __attribute_value::dangling_fallback<typename V::native_type, Fallback>
 	pal::result<typename V::native_type> read_or (attribute_type<P, V, Type>, Fallback &&fallback) const = delete;
 
 	/// Return range of values of every occurrence of given attribute in message, in message order. Each
