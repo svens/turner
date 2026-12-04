@@ -30,6 +30,9 @@ using native_of = typename decltype(Attribute)::value_type::native_type;
 template <auto Attribute>
 concept valued = is_attribute<std::remove_cv_t<decltype(Attribute)>> && !std::is_empty_v<native_of<Attribute>>;
 
+template <auto Attribute>
+concept valueless = is_attribute<std::remove_cv_t<decltype(Attribute)>> && std::is_empty_v<native_of<Attribute>>;
+
 } // namespace __field
 
 template <auto Attribute>
@@ -246,6 +249,40 @@ public:
 		return static_cast<const std::optional<native_type> &>(a)
 			<=> static_cast<const std::optional<typename optional<Other>::native_type> &>(b);
 	}
+};
+
+/**
+ * Field that tells whether \a Attribute, which has no value, is present. Absent by default, constructed from \c bool
+ * only. Tested in a condition; has no value to access or compare.
+ */
+template <auto Attribute>
+	requires __field::valueless<Attribute>
+class flag
+{
+public:
+
+	/// Attribute of the field
+	static constexpr auto attribute = Attribute;
+
+	/// Construct field with \a Attribute absent
+	constexpr flag () noexcept = default;
+
+	/// Construct field with \a Attribute present if \a present
+	template <std::same_as<bool> Bool>
+	constexpr flag (Bool present) noexcept
+		: present_{present}
+	{
+	}
+
+	/// Return true if \a Attribute is present
+	[[nodiscard]] constexpr explicit operator bool () const noexcept
+	{
+		return present_;
+	}
+
+private:
+
+	bool present_ = false;
 };
 
 } // namespace turner

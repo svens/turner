@@ -351,6 +351,96 @@ concept designated_with_empty_lifetime = requires(Peer value)
 static_assert(designated_without_lifetime<turner::transport_address>);
 static_assert(designated_with_empty_lifetime<turner::transport_address>);
 
+template <auto Attribute>
+concept can_flag = requires
+{
+	typename turner::flag<Attribute>;
+};
+
+using dont_fragment = turner::flag<turn::dont_fragment>;
+
+static_assert(can_flag<turn::dont_fragment>);
+static_assert(!can_flag<turn::lifetime>);
+static_assert(!can_flag<42>);
+static_assert(
+	std::same_as<
+		std::remove_const_t<decltype(dont_fragment::attribute)>,
+		std::remove_const_t<decltype(turn::dont_fragment)>
+	>
+);
+
+template <typename Field, typename Value>
+concept brace_initializable = requires(Value value)
+{
+	Field{value};
+};
+
+template <typename Field, typename Value>
+concept brace_assignable = requires(Field &field, Value value)
+{
+	field = {value};
+};
+
+template <typename Field>
+concept dereferenceable = requires(const Field &field)
+{
+	*field;
+};
+
+template <typename Field>
+concept has_arrow = requires(const Field &field)
+{
+	field.operator-> ();
+};
+
+struct to_bool
+{
+	operator bool () const noexcept;
+};
+
+static_assert(std::is_nothrow_default_constructible_v<dont_fragment>);
+static_assert(std::is_convertible_v<bool, dont_fragment>);
+static_assert(brace_initializable<dont_fragment, bool>);
+static_assert(brace_assignable<dont_fragment, bool>);
+static_assert(std::is_assignable_v<dont_fragment &, bool>);
+static_assert(!std::is_constructible_v<dont_fragment, int>);
+static_assert(!std::is_constructible_v<dont_fragment, const char *>);
+static_assert(!std::is_constructible_v<dont_fragment, std::nullptr_t>);
+static_assert(!std::is_constructible_v<dont_fragment, std::true_type>);
+static_assert(!std::is_constructible_v<dont_fragment, to_bool>);
+static_assert(!brace_initializable<dont_fragment, int>);
+static_assert(!brace_assignable<dont_fragment, int>);
+static_assert(!std::is_assignable_v<dont_fragment &, int>);
+static_assert(!std::is_assignable_v<dont_fragment &, std::nullptr_t>);
+static_assert(!std::is_assignable_v<dont_fragment &, std::true_type>);
+static_assert(std::is_trivially_copyable_v<dont_fragment>);
+
+static_assert(testable<dont_fragment>);
+static_assert(!std::is_convertible_v<dont_fragment, bool>);
+static_assert(!dereferenceable<dont_fragment>);
+static_assert(!has_arrow<dont_fragment>);
+static_assert(!comparable<dont_fragment, bool>);
+static_assert(!comparable<dont_fragment, dont_fragment>);
+static_assert(!dont_fragment{});
+static_assert(dont_fragment{true});
+static_assert(!dont_fragment{false});
+
+struct flag_content
+{
+	turner::required<turn::requested_transport> requested_transport;
+	turner::flag<turn::dont_fragment> dont_fragment{};
+};
+
+template <typename DontFragment>
+concept designated_with_dont_fragment = requires(DontFragment value)
+{
+	flag_content{.requested_transport = turner::transport_protocol::udp, .dont_fragment = value};
+};
+
+static_assert(designated_with_dont_fragment<bool>);
+static_assert(!designated_with_dont_fragment<int>);
+static_assert(!designated_with_dont_fragment<std::true_type>);
+
 TEST_CASE("field")
 {
 	SECTION("required")
@@ -453,6 +543,21 @@ TEST_CASE("field")
 		const std::string owner = "user";
 		const optional_username name;
 		CHECK(name.value_or(owner) == "user"sv);
+	}
+
+	SECTION("flag")
+	{
+		flag_content value{.requested_transport = turner::transport_protocol::udp};
+		CHECK_FALSE(value.dont_fragment);
+
+		value.dont_fragment = true;
+		CHECK(value.dont_fragment);
+
+		value.dont_fragment = {};
+		CHECK_FALSE(value.dont_fragment);
+
+		const flag_content present{.requested_transport = turner::transport_protocol::udp, .dont_fragment = true};
+		CHECK(present.dont_fragment);
 	}
 }
 
