@@ -6,6 +6,7 @@
 #include <turner/turn.hpp>
 #include <concepts>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -66,6 +67,14 @@ static_assert(msturn::message_type(0x005, indication) == 0x0115);
 struct allocate: turner::method<turn, 0x003, allocate>
 {
 	struct request: request_type
+	{
+		turner::required<turn::requested_transport> requested_transport;
+		turner::optional<turn::lifetime> lifetime{};
+		turner::flag<turn::dont_fragment> dont_fragment{};
+		turner::repeated<turn::xor_peer_address, 2> xor_peer_address{};
+	};
+
+	struct success: success_type
 	{
 	};
 };
@@ -155,5 +164,191 @@ static_assert(!usable_with<binding::request, msturn>);
 static_assert(usable_with<binding::request, test_protocol>);
 static_assert(usable_with<test_protocol::echo::request, test_protocol>);
 static_assert(!usable_with<test_protocol::echo::request, stun>);
+
+template <uint16_t Type>
+constexpr auto numbered = turner::attribute<turn, decltype(turn::lifetime)::value_type, Type>;
+
+template <uint16_t Type>
+using numbered_field = turner::optional<numbered<Type>>;
+
+struct standalone_content
+{
+	turner::required<turn::xor_peer_address> xor_peer_address;
+	turner::optional<turn::lifetime> lifetime{};
+};
+
+struct empty_content
+{
+};
+
+struct sixteen_fields
+{
+	numbered_field<0x8001> f1{};
+	numbered_field<0x8002> f2{};
+	numbered_field<0x8003> f3{};
+	numbered_field<0x8004> f4{};
+	numbered_field<0x8005> f5{};
+	numbered_field<0x8006> f6{};
+	numbered_field<0x8007> f7{};
+	numbered_field<0x8008> f8{};
+	numbered_field<0x8009> f9{};
+	numbered_field<0x800a> f10{};
+	numbered_field<0x800b> f11{};
+	numbered_field<0x800c> f12{};
+	numbered_field<0x800d> f13{};
+	numbered_field<0x800e> f14{};
+	numbered_field<0x800f> f15{};
+	numbered_field<0x8010> f16{};
+};
+
+struct sixteen_fields_with_base: allocate::request_type
+{
+	numbered_field<0x8001> f1{};
+	numbered_field<0x8002> f2{};
+	numbered_field<0x8003> f3{};
+	numbered_field<0x8004> f4{};
+	numbered_field<0x8005> f5{};
+	numbered_field<0x8006> f6{};
+	numbered_field<0x8007> f7{};
+	numbered_field<0x8008> f8{};
+	numbered_field<0x8009> f9{};
+	numbered_field<0x800a> f10{};
+	numbered_field<0x800b> f11{};
+	numbered_field<0x800c> f12{};
+	numbered_field<0x800d> f13{};
+	numbered_field<0x800e> f14{};
+	numbered_field<0x800f> f15{};
+	numbered_field<0x8010> f16{};
+};
+
+struct seventeen_flat_fields
+{
+	numbered_field<0x8001> f1{};
+	numbered_field<0x8002> f2{};
+	numbered_field<0x8003> f3{};
+	numbered_field<0x8004> f4{};
+	numbered_field<0x8005> f5{};
+	numbered_field<0x8006> f6{};
+	numbered_field<0x8007> f7{};
+	numbered_field<0x8008> f8{};
+	numbered_field<0x8009> f9{};
+	numbered_field<0x800a> f10{};
+	numbered_field<0x800b> f11{};
+	numbered_field<0x800c> f12{};
+	numbered_field<0x800d> f13{};
+	numbered_field<0x800e> f14{};
+	numbered_field<0x800f> f15{};
+	numbered_field<0x8010> f16{};
+	numbered_field<0x8011> f17{};
+};
+
+struct duplicate_attribute
+{
+	turner::required<turn::lifetime> lifetime;
+	turner::optional<turn::lifetime> other_lifetime{};
+};
+
+struct trailing_int
+{
+	turner::required<turn::lifetime> lifetime;
+	int other;
+};
+
+struct leading_int
+{
+	int other;
+	turner::required<turn::lifetime> lifetime;
+};
+
+struct string_member
+{
+	turner::required<turn::lifetime> lifetime;
+	std::string other;
+};
+
+struct foreign_empty
+{
+};
+
+struct with_foreign_empty: foreign_empty
+{
+	turner::required<turn::lifetime> lifetime;
+};
+
+struct with_foreign_fields: standalone_content
+{
+	turner::optional<turn::realm> realm{};
+};
+
+struct with_two_bases: allocate::request_type, foreign_empty
+{
+	turner::required<turn::lifetime> lifetime;
+};
+
+struct derived_empty: allocate::request
+{
+};
+
+struct derived_with_field: allocate::request
+{
+	turner::optional<turn::realm> realm{};
+};
+
+struct method_tag: allocate::request_type
+{
+};
+
+struct derived_from_tag: method_tag
+{
+	turner::required<turn::lifetime> lifetime;
+};
+
+struct required_aggregate_native
+{
+	turner::required<turner::msturn::ms_sequence_number> sequence_number;
+};
+
+struct optional_aggregate_native
+{
+	turner::optional<turner::msturn::ms_sequence_number> sequence_number{};
+};
+
+struct repeated_aggregate_native
+{
+	turner::repeated<turner::msturn::ms_sequence_number, 2> sequence_number{};
+};
+
+class not_aggregate
+{
+public:
+
+	not_aggregate () noexcept = default;
+
+	turner::optional<turn::lifetime> lifetime{};
+};
+
+static_assert(turner::message_content<standalone_content>);
+static_assert(turner::message_content<empty_content>);
+static_assert(turner::message_content<allocate::request>);
+static_assert(turner::message_content<allocate::success>);
+static_assert(turner::message_content<sixteen_fields>);
+static_assert(turner::message_content<sixteen_fields_with_base>);
+static_assert(!turner::message_content<seventeen_flat_fields>);
+static_assert(!turner::message_content<duplicate_attribute>);
+static_assert(!turner::message_content<trailing_int>);
+static_assert(!turner::message_content<leading_int>);
+static_assert(!turner::message_content<string_member>);
+static_assert(!turner::message_content<with_foreign_empty>);
+static_assert(!turner::message_content<with_foreign_fields>);
+static_assert(!turner::message_content<with_two_bases>);
+static_assert(!turner::message_content<derived_empty>);
+static_assert(!turner::message_content<derived_with_field>);
+static_assert(!turner::message_content<derived_from_tag>);
+static_assert(turner::message_content<required_aggregate_native>);
+static_assert(turner::message_content<optional_aggregate_native>);
+static_assert(turner::message_content<repeated_aggregate_native>);
+static_assert(!turner::message_content<not_aggregate>);
+static_assert(!turner::message_content<int>);
+static_assert(!turner::message_content<turner::required<turn::lifetime>>);
 
 } // namespace

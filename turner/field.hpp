@@ -391,4 +391,36 @@ private:
 	}
 };
 
+namespace __field
+{
+
+template <typename T>
+constexpr bool is_required = false;
+
+template <auto Attribute>
+constexpr bool is_required<required<Attribute>> = true;
+
+template <typename T>
+constexpr bool is_optional = false;
+
+template <auto Attribute>
+constexpr bool is_optional<optional<Attribute>> = true;
+
+template <typename T>
+constexpr bool is_flag = false;
+
+template <auto Attribute>
+constexpr bool is_flag<flag<Attribute>> = true;
+
+template <typename T>
+constexpr bool is_repeated = false;
+
+template <auto Attribute, size_t N>
+constexpr bool is_repeated<repeated<Attribute, N>> = true;
+
+template <typename T>
+concept field = is_required<T> || is_optional<T> || is_flag<T> || is_repeated<T>;
+
+} // namespace __field
+
 } // namespace turner

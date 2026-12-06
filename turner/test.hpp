@@ -19,6 +19,7 @@
 #include <array>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -453,6 +454,25 @@ inline std::vector<std::byte> buffer_of (std::span<const std::byte> bytes, size_
 	std::vector<std::byte> buffer{bytes.begin(), bytes.end()};
 	buffer.resize(buffer.size() + trailing, garbage);
 	return buffer;
+}
+
+template <typename Protocol>
+void append (std::vector<std::byte> &message, uint16_t type, std::string_view value)
+{
+	message.push_back(static_cast<std::byte>(type >> 8));
+	message.push_back(static_cast<std::byte>(type & 0xff));
+	message.push_back(static_cast<std::byte>(value.size() >> 8));
+	message.push_back(static_cast<std::byte>(value.size() & 0xff));
+	const auto bytes = std::as_bytes(std::span{value});
+	message.insert(message.end(), bytes.begin(), bytes.end());
+	while ((message.size() - Protocol::header_size) % Protocol::attribute_alignment != 0)
+	{
+		message.push_back(garbage);
+	}
+
+	const auto length = message.size() - Protocol::header_size;
+	message[2] = static_cast<std::byte>(length >> 8);
+	message[3] = static_cast<std::byte>(length & 0xff);
 }
 
 template <size_t Size>

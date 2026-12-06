@@ -8,7 +8,9 @@
 #include <turner/__wire.hpp>
 #include <turner/attribute.hpp>
 #include <turner/error.hpp>
+#include <turner/field.hpp>
 #include <turner/integrity.hpp>
+#include <turner/method.hpp>
 #include <turner/value.hpp>
 #include <pal/packed_struct.hpp>
 #include <pal/result.hpp>
@@ -16,8 +18,10 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <ranges>
 #include <span>
+#include <system_error>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -97,6 +101,135 @@ template <typename... Attribute, typename Attributes, size_t... I>
 		}
 	}
 	return values;
+}
+
+template <typename Field>
+struct slot
+{
+	using type = Field;
+
+	[[nodiscard]] static bool missing (const type &) noexcept
+	{
+		return false;
+	}
+
+	[[nodiscard]] static type take (const type &value) noexcept
+	{
+		return value;
+	}
+};
+
+template <auto Attribute>
+struct slot<required<Attribute>>
+{
+	using type = std::optional<typename required<Attribute>::native_type>;
+
+	[[nodiscard]] static bool missing (const type &value) noexcept
+	{
+		return !value;
+	}
+
+	[[nodiscard]] static typename required<Attribute>::native_type take (const type &value) noexcept
+	{
+		return *value;
+	}
+};
+
+template <typename Field>
+using slot_t = typename slot<Field>::type;
+
+struct content_state
+{
+	std::error_code malformed{};
+	bool too_many = false;
+};
+
+template <typename Field>
+[[nodiscard]] bool read_field (
+	slot_t<Field> &slot,
+	const wire_attribute &attribute,
+	std::span<const std::byte> message,
+	content_state &state) noexcept
+{
+	if (attribute.type != Field::attribute.type)
+	{
+		return false;
+	}
+	if constexpr (!__field::is_repeated<Field>)
+	{
+		if (slot)
+		{
+			return true;
+		}
+	}
+
+	const auto value = read_value<typename decltype(Field::attribute)::value_type>(message, attribute.value);
+	if (!value)
+	{
+		state.malformed = value.error();
+	}
+	else if constexpr (__field::is_repeated<Field>)
+	{
+		if (slot.size() == Field::capacity)
+		{
+			state.too_many = true;
+		}
+		else
+		{
+			slot.push_back(*value);
+		}
+	}
+	else if constexpr (__field::is_flag<Field>)
+	{
+		slot = true;
+	}
+	else
+	{
+		slot = *value;
+	}
+	return true;
+}
+
+template <typename Content, typename Attributes, typename... Field, size_t... I>
+[[nodiscard]] pal::result<Content> read_content (
+	std::span<const std::byte> message,
+	Attributes attributes,
+	__message_content::field_list<Field...>,
+	std::index_sequence<I...>) noexcept
+{
+	if constexpr (sizeof...(Field) == 0)
+	{
+		return __message_content::make<Content>();
+	}
+	else
+	{
+		std::tuple<slot_t<Field>...> slots{};
+		content_state state;
+		for (const auto attribute: attributes)
+		{
+			if constexpr ((!__field::is_repeated<Field> && ...))
+			{
+				if ((static_cast<bool>(std::get<I>(slots)) && ...))
+				{
+					break;
+				}
+			}
+			static_cast<void>((read_field<Field>(std::get<I>(slots), attribute, message, state) || ...));
+			if (state.malformed)
+			{
+				return pal::unexpected{state.malformed};
+			}
+		}
+		if (state.too_many)
+		{
+			return make_unexpected(errc::too_many_attributes);
+		}
+		if ((slot<Field>::missing(std::get<I>(slots)) || ...))
+		{
+			return make_unexpected(errc::attribute_not_found);
+		}
+		return __message_content::make<Content>(slot<Field>::take(std::get<I>(slots))...);
+	}
 }
 
 } // namespace __reader
@@ -304,6 +437,27 @@ public:
 			message(),
 			wire_attributes(),
 			std::make_index_sequence<sizeof...(Attribute)>{}
+		);
+	}
+
+	/// Return \a Content read from message in one pass. Each field takes:
+	/// - required, optional: first occurrence of its attribute
+	/// - flag: presence of its attribute
+	/// - repeated: every occurrence of its attribute, in message order
+	///
+	/// Fails, in this precedence, with:
+	/// - errc::unexpected_attribute_length or errc::unexpected_attribute_value: first malformed occurrence read
+	/// - errc::too_many_attributes: repeated field's attribute occurs more often than the field holds
+	/// - errc::attribute_not_found: required field's attribute is absent
+	template <message_content Content>
+		requires __message_content::usable<Content, Protocol>
+	[[nodiscard]] pal::result<Content> read () const noexcept
+	{
+		return __reader::read_content<Content>(
+			message(),
+			wire_attributes(),
+			__message_content::fields<Content>{},
+			std::make_index_sequence<__message_content::field_count<Content>()>{}
 		);
 	}
 

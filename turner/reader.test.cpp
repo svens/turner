@@ -2,7 +2,9 @@
 #include <turner/reader.hpp>
 #include <turner/__wire.hpp>
 #include <turner/error.hpp>
+#include <turner/field.hpp>
 #include <turner/integrity.hpp>
+#include <turner/method.hpp>
 #include <turner/msturn.hpp>
 #include <turner/stun.hpp>
 #include <turner/turn.hpp>
@@ -17,6 +19,7 @@
 #include <cstdint>
 #include <iterator>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -24,10 +27,13 @@
 namespace
 {
 
+using turner_test::append;
 using turner_test::buffer_of;
 using turner_test::failed;
+using turner_test::garbage;
 using turner_test::make_buffer;
 using turner_test::msturn_id;
+using turner_test::parse;
 using turner_test::parse_as;
 using turner_test::stun_id;
 
@@ -50,6 +56,77 @@ static_assert(!can_verify<turner::stun, turner::msturn::integrity_key>);
 static_assert(!can_verify<turner::turn, turner::msturn::integrity_key>);
 static_assert(!can_verify<turner::msturn, turner::stun::integrity_key>);
 static_assert(!can_verify<turner::turn, const turner::stun::integrity_key>);
+
+template <typename Protocol, typename Content>
+concept can_read_content = requires(const turner::message_reader<Protocol> &message)
+{
+	{ message.template read<Content>() } -> std::same_as<pal::result<Content>>;
+};
+
+struct stun_content
+{
+	turner::required<turner::stun::username> username;
+};
+
+struct turn_content
+{
+	turner::required<turner::turn::lifetime> lifetime;
+	turner::optional<turner::stun::realm> realm{};
+};
+
+struct msturn_content
+{
+	turner::optional<turner::msturn::lifetime> lifetime{};
+};
+
+struct not_content
+{
+	turner::required<turner::turn::lifetime> lifetime;
+	int other;
+};
+
+static_assert(can_read_content<turner::stun, stun_content>);
+static_assert(can_read_content<turner::turn, stun_content>);
+static_assert(can_read_content<turner::turn, turn_content>);
+static_assert(can_read_content<turner::msturn, msturn_content>);
+static_assert(!can_read_content<turner::stun, turn_content>);
+static_assert(!can_read_content<turner::msturn, stun_content>);
+static_assert(!can_read_content<turner::turn, msturn_content>);
+static_assert(!can_read_content<turner::turn, not_content>);
+
+struct msturn_ping: turner::method<turner::msturn, 0x001, msturn_ping>
+{
+	struct request: request_type
+	{
+	};
+};
+
+struct stun_ping: turner::method<turner::stun, 0x001, stun_ping>
+{
+	struct request: request_type
+	{
+	};
+};
+
+static_assert(can_read_content<turner::msturn, msturn_ping::request>);
+static_assert(!can_read_content<turner::stun, msturn_ping::request>);
+static_assert(can_read_content<turner::turn, stun_ping::request>);
+static_assert(!can_read_content<turner::msturn, stun_ping::request>);
+
+template <typename Protocol, uint16_t Type>
+constexpr auto text_attribute = turner::attribute<Protocol, turner::string_value<16>, Type>;
+
+template <typename Protocol>
+constexpr auto required_attribute = text_attribute<Protocol, 0x8080>;
+
+template <typename Protocol>
+constexpr auto optional_attribute = text_attribute<Protocol, 0x8081>;
+
+template <typename Protocol>
+constexpr auto repeated_attribute = text_attribute<Protocol, 0x8082>;
+
+template <typename Protocol>
+constexpr auto other_attribute = text_attribute<Protocol, 0x8083>;
 
 struct sample
 {
@@ -77,6 +154,7 @@ struct stun
 	static constexpr uint16_t message_type = 0x0001;
 	static constexpr auto &transaction_id = stun_id;
 	static constexpr auto attribute = turner::stun::username;
+	static constexpr auto &without_attributes = turner_test::stun_message::binding_indication;
 
 	static constexpr sample samples[] =
 	{
@@ -243,6 +321,7 @@ struct msturn
 	static constexpr uint16_t message_type = 0x0003;
 	static constexpr auto &transaction_id = msturn_id;
 	static constexpr auto attribute = turner::msturn::realm;
+	static constexpr auto &without_attributes = turner_test::msturn_message::set_active_destination_success;
 
 	static constexpr sample samples[] =
 	{
@@ -585,6 +664,190 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 			}
 		}
 	}
+	SECTION("content")
+	{
+		constexpr auto required_text = required_attribute<Protocol>;
+		constexpr auto optional_text = optional_attribute<Protocol>;
+		constexpr auto repeated_text = repeated_attribute<Protocol>;
+		constexpr auto other_text = other_attribute<Protocol>;
+		const std::string malformed(decltype(required_text)::value_type::max_size + 1, 'x');
+		auto buffer = buffer_of(TestType::without_attributes);
+		const auto finish = [&]
+		{
+			buffer.resize(buffer.size() + trailing_size, garbage);
+			return parse<Protocol>(buffer);
+		};
+
+		struct texts
+		{
+			turner::required<required_attribute<Protocol>> required_text;
+			turner::optional<optional_attribute<Protocol>> optional_text{};
+			turner::repeated<repeated_attribute<Protocol>, 2> repeated_text{};
+		};
+
+		struct echo: turner::method<Protocol, 0x001, echo>
+		{
+			struct request: turner::method<Protocol, 0x001, echo>::request_type
+			{
+				turner::required<required_attribute<Protocol>> required_text;
+			};
+
+			struct success: turner::method<Protocol, 0x001, echo>::success_type
+			{
+			};
+		};
+
+		struct empty
+		{
+		};
+
+		SECTION("all present")
+		{
+			append<Protocol>(buffer, repeated_text.type, "c");
+			append<Protocol>(buffer, required_text.type, "a");
+			append<Protocol>(buffer, other_text.type, "1234");
+			append<Protocol>(buffer, optional_text.type, "b");
+			append<Protocol>(buffer, repeated_text.type, "d");
+			const auto reader = finish();
+
+			const auto value = reader.template read<texts>();
+			REQUIRE(value);
+			CHECK(value->required_text == "a");
+			REQUIRE(value->optional_text);
+			CHECK(*value->optional_text == "b");
+			REQUIRE(value->repeated_text.size() == 2);
+			CHECK(value->repeated_text[0] == "c");
+			CHECK(value->repeated_text[1] == "d");
+		}
+
+		SECTION("optional absent, repeated empty")
+		{
+			append<Protocol>(buffer, required_text.type, "a");
+			const auto reader = finish();
+
+			const auto value = reader.template read<texts>();
+			REQUIRE(value);
+			CHECK(value->required_text == "a");
+			CHECK_FALSE(value->optional_text);
+			CHECK(value->repeated_text.empty());
+		}
+
+		SECTION("repeated partial")
+		{
+			append<Protocol>(buffer, required_text.type, "a");
+			append<Protocol>(buffer, repeated_text.type, "c");
+			const auto reader = finish();
+
+			const auto value = reader.template read<texts>();
+			REQUIRE(value);
+			REQUIRE(value->repeated_text.size() == 1);
+			CHECK(value->repeated_text[0] == "c");
+		}
+
+		SECTION("later occurrence not read")
+		{
+			append<Protocol>(buffer, required_text.type, "a");
+			append<Protocol>(buffer, optional_text.type, "b");
+			append<Protocol>(buffer, required_text.type, malformed);
+			append<Protocol>(buffer, optional_text.type, malformed);
+			const auto reader = finish();
+
+			const auto value = reader.template read<texts>();
+			REQUIRE(value);
+			CHECK(value->required_text == "a");
+			REQUIRE(value->optional_text);
+			CHECK(*value->optional_text == "b");
+		}
+
+		SECTION("required missing")
+		{
+			append<Protocol>(buffer, optional_text.type, "b");
+			const auto reader = finish();
+
+			CHECK(reader.template read<texts>() == failed(turner::errc::attribute_not_found));
+		}
+
+		SECTION("malformed required")
+		{
+			append<Protocol>(buffer, required_text.type, malformed);
+			append<Protocol>(buffer, required_text.type, "a");
+			const auto reader = finish();
+
+			CHECK(reader.template read<texts>() == failed(turner::errc::unexpected_attribute_length));
+		}
+
+		SECTION("malformed optional")
+		{
+			append<Protocol>(buffer, required_text.type, "a");
+			append<Protocol>(buffer, optional_text.type, malformed);
+			const auto reader = finish();
+
+			CHECK(reader.template read<texts>() == failed(turner::errc::unexpected_attribute_length));
+		}
+
+		SECTION("repeated over capacity")
+		{
+			append<Protocol>(buffer, required_text.type, "a");
+			append<Protocol>(buffer, repeated_text.type, "c");
+			append<Protocol>(buffer, repeated_text.type, "d");
+			append<Protocol>(buffer, repeated_text.type, "e");
+			const auto reader = finish();
+
+			CHECK(reader.template read<texts>() == failed(turner::errc::too_many_attributes));
+		}
+
+		SECTION("malformed after repeated over capacity")
+		{
+			append<Protocol>(buffer, repeated_text.type, "c");
+			append<Protocol>(buffer, repeated_text.type, "d");
+			append<Protocol>(buffer, repeated_text.type, "e");
+			append<Protocol>(buffer, required_text.type, malformed);
+			const auto reader = finish();
+
+			CHECK(reader.template read<texts>() == failed(turner::errc::unexpected_attribute_length));
+		}
+
+		SECTION("malformed repeated past capacity")
+		{
+			append<Protocol>(buffer, required_text.type, "a");
+			append<Protocol>(buffer, repeated_text.type, "c");
+			append<Protocol>(buffer, repeated_text.type, "d");
+			append<Protocol>(buffer, repeated_text.type, malformed);
+			const auto reader = finish();
+
+			CHECK(reader.template read<texts>() == failed(turner::errc::unexpected_attribute_length));
+		}
+
+		SECTION("repeated over capacity with required missing")
+		{
+			append<Protocol>(buffer, repeated_text.type, "c");
+			append<Protocol>(buffer, repeated_text.type, "d");
+			append<Protocol>(buffer, repeated_text.type, "e");
+			const auto reader = finish();
+
+			CHECK(reader.template read<texts>() == failed(turner::errc::too_many_attributes));
+		}
+
+		SECTION("method message")
+		{
+			append<Protocol>(buffer, required_text.type, "a");
+			const auto reader = finish();
+
+			const auto request = reader.template read<typename echo::request>();
+			REQUIRE(request);
+			CHECK(request->required_text == "a");
+			CHECK(reader.template read<typename echo::success>());
+		}
+
+		SECTION("no fields")
+		{
+			append<Protocol>(buffer, required_text.type, malformed);
+			const auto reader = finish();
+
+			CHECK(reader.template read<empty>());
+			CHECK(reader.template read<typename echo::success>());
+		}
+	}
 }
 
 TEST_CASE("reader/protocol specific")
@@ -758,6 +1021,26 @@ TEST_CASE("reader/protocol specific")
 		const auto attributes = message->wire_attributes();
 		REQUIRE(std::ranges::distance(attributes) == 1);
 		CHECK((*attributes.begin()).type == 0x8028);
+	}
+
+	SECTION("content: turn flag")
+	{
+		struct allocate
+		{
+			turner::required<turner::turn::requested_transport> requested_transport;
+			turner::flag<turner::turn::dont_fragment> dont_fragment{};
+		};
+
+		auto with_flag = buffer_of(turner_test::turn_message::allocate_request_dont_fragment);
+		const auto present = parse<turner::turn>(with_flag).read<allocate>();
+		REQUIRE(present);
+		CHECK(present->requested_transport == turner::transport_protocol::udp);
+		CHECK(present->dont_fragment);
+
+		auto without_flag = buffer_of(turner_test::turn_message::allocate_request);
+		const auto absent = parse<turner::turn>(without_flag).read<allocate>();
+		REQUIRE(absent);
+		CHECK_FALSE(absent->dont_fragment);
 	}
 }
 

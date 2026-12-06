@@ -7,6 +7,7 @@
 
 #include <turner/__wire.hpp>
 #include <pal/result.hpp>
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -130,10 +131,10 @@ using protocol_of = typename most_derived<typename Attribute::protocol_type...>:
 template <uint16_t... Type>
 constexpr bool distinct () noexcept
 {
-	constexpr uint16_t types[] = {Type...};
-	for (size_t i = 0; i < sizeof...(Type); ++i)
+	constexpr std::array<uint16_t, sizeof...(Type)> types{Type...};
+	for (size_t i = 0; i < types.size(); ++i)
 	{
-		for (size_t j = i + 1; j < sizeof...(Type); ++j)
+		for (size_t j = i + 1; j < types.size(); ++j)
 		{
 			if (types[i] == types[j])
 			{

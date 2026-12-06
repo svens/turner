@@ -22,6 +22,7 @@ namespace turner
 	Impl(attribute_not_found, "attribute not found") \
 	Impl(unexpected_attribute_length, "unexpected attribute length") \
 	Impl(unexpected_attribute_value, "unexpected attribute value") \
+	Impl(too_many_attributes, "too many attributes") \
 	Impl(integrity_missing, "integrity missing") \
 	Impl(integrity_mismatch, "integrity mismatch") \
 	Impl(integrity_not_last, "integrity not last") \

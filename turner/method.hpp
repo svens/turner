@@ -5,8 +5,13 @@
  * Protocol methods
  */
 
+#include <turner/attribute.hpp>
+#include <turner/field.hpp>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
+#include <type_traits>
+#include <utility>
 
 namespace turner
 {
@@ -67,5 +72,336 @@ private:
 	method () = default;
 	friend Self;
 };
+
+namespace __message_content
+{
+
+template <typename T>
+constexpr bool is_method_message = false;
+
+template <typename Protocol, uint16_t Number, typename Self, message_class Class>
+constexpr bool is_method_message<__method::message<Protocol, Number, Self, Class>> = true;
+
+inline constexpr size_t max_fields = 16;
+
+template <typename T, typename Content>
+concept strict_base_of = std::is_base_of_v<T, Content> && !std::same_as<T, Content>;
+
+template <typename Content>
+struct member_probe
+{
+	template <typename T>
+		requires __field::field<T> || strict_base_of<T, Content>
+	operator T () const noexcept;
+};
+
+template <typename Content>
+struct base_probe
+{
+	template <typename T>
+		requires strict_base_of<T, Content>
+	operator T () const noexcept;
+};
+
+template <typename Content>
+struct method_message_probe
+{
+	template <typename T>
+		requires strict_base_of<T, Content> && is_method_message<T>
+	operator T () const noexcept;
+};
+
+template <typename Content>
+struct other_base_probe
+{
+	template <typename T>
+		requires strict_base_of<T, Content> && (!is_method_message<T>)
+	operator T () const noexcept;
+};
+
+struct any_member
+{
+	template <typename T>
+	operator T () const noexcept;
+};
+
+template <typename Content, typename... Head, size_t... I>
+consteval bool initializable (std::index_sequence<I...>) noexcept
+{
+	return requires
+	{
+		Content{Head{}..., (static_cast<void>(I), member_probe<Content>{})...};
+	};
+}
+
+template <typename Content, size_t... I>
+consteval bool initializable_past (std::index_sequence<I...>) noexcept
+{
+	return requires
+	{
+		Content{(static_cast<void>(I), member_probe<Content>{})..., any_member{}};
+	};
+}
+
+inline constexpr size_t no_count = static_cast<size_t>(-1);
+
+template <typename Content, size_t N = max_fields + 2>
+consteval size_t initializer_count () noexcept
+{
+	if constexpr (initializable<Content>(std::make_index_sequence<N>{}))
+	{
+		if constexpr (N == max_fields + 2 || initializable_past<Content>(std::make_index_sequence<N>{}))
+		{
+			return no_count;
+		}
+		else
+		{
+			return N;
+		}
+	}
+	else if constexpr (N == 0)
+	{
+		return no_count;
+	}
+	else
+	{
+		return initializer_count<Content, N - 1>();
+	}
+}
+
+enum class base_kind
+{
+	none,
+	method_message,
+	other,
+};
+
+template <typename Content, size_t N, typename... Base>
+consteval bool bases_first () noexcept
+{
+	if constexpr (N < sizeof...(Base))
+	{
+		return false;
+	}
+	else
+	{
+		return initializable<Content, Base...>(std::make_index_sequence<N - sizeof...(Base)>{});
+	}
+}
+
+template <typename Content, size_t N>
+consteval base_kind base_of () noexcept
+{
+	if constexpr (!bases_first<Content, N, base_probe<Content>>())
+	{
+		return base_kind::none;
+	}
+	else if constexpr (bases_first<Content, N, method_message_probe<Content>>()
+		&& !bases_first<Content, N, other_base_probe<Content>>()
+		&& !bases_first<Content, N, base_probe<Content>, base_probe<Content>>())
+	{
+		return base_kind::method_message;
+	}
+	else
+	{
+		return base_kind::other;
+	}
+}
+
+template <typename Content>
+constexpr base_kind base_kind_of = base_of<Content, initializer_count<Content>()>();
+
+template <typename Content>
+consteval size_t field_count () noexcept
+{
+	if constexpr (!std::is_class_v<Content> || !std::is_aggregate_v<Content> || !std::is_copy_assignable_v<Content>)
+	{
+		return no_count;
+	}
+	else
+	{
+		constexpr size_t n = initializer_count<Content>();
+		if constexpr (n == no_count)
+		{
+			return no_count;
+		}
+		else
+		{
+			constexpr auto base = base_kind_of<Content>;
+			constexpr size_t count = base == base_kind::method_message ? n - 1 : n;
+			return base == base_kind::other || count > max_fields ? no_count : count;
+		}
+	}
+}
+
+template <typename Content>
+constexpr bool has_method_message = base_kind_of<Content> == base_kind::method_message;
+
+template <size_t N, typename T, typename F>
+constexpr decltype(auto) apply_members (T &value, F &&f) noexcept
+{
+	if constexpr (N == 0)
+	{
+		return f();
+	}
+	else if constexpr (N == 1)
+	{
+		auto &[m0] = value;
+		return f(m0);
+	}
+	else if constexpr (N == 2)
+	{
+		auto &[m0, m1] = value;
+		return f(m0, m1);
+	}
+	else if constexpr (N == 3)
+	{
+		auto &[m0, m1, m2] = value;
+		return f(m0, m1, m2);
+	}
+	else if constexpr (N == 4)
+	{
+		auto &[m0, m1, m2, m3] = value;
+		return f(m0, m1, m2, m3);
+	}
+	else if constexpr (N == 5)
+	{
+		auto &[m0, m1, m2, m3, m4] = value;
+		return f(m0, m1, m2, m3, m4);
+	}
+	else if constexpr (N == 6)
+	{
+		auto &[m0, m1, m2, m3, m4, m5] = value;
+		return f(m0, m1, m2, m3, m4, m5);
+	}
+	else if constexpr (N == 7)
+	{
+		auto &[m0, m1, m2, m3, m4, m5, m6] = value;
+		return f(m0, m1, m2, m3, m4, m5, m6);
+	}
+	else if constexpr (N == 8)
+	{
+		auto &[m0, m1, m2, m3, m4, m5, m6, m7] = value;
+		return f(m0, m1, m2, m3, m4, m5, m6, m7);
+	}
+	else if constexpr (N == 9)
+	{
+		auto &[m0, m1, m2, m3, m4, m5, m6, m7, m8] = value;
+		return f(m0, m1, m2, m3, m4, m5, m6, m7, m8);
+	}
+	else if constexpr (N == 10)
+	{
+		auto &[m0, m1, m2, m3, m4, m5, m6, m7, m8, m9] = value;
+		return f(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9);
+	}
+	else if constexpr (N == 11)
+	{
+		auto &[m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10] = value;
+		return f(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10);
+	}
+	else if constexpr (N == 12)
+	{
+		auto &[m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11] = value;
+		return f(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11);
+	}
+	else if constexpr (N == 13)
+	{
+		auto &[m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12] = value;
+		return f(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12);
+	}
+	else if constexpr (N == 14)
+	{
+		auto &[m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13] = value;
+		return f(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13);
+	}
+	else if constexpr (N == 15)
+	{
+		auto &[m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14] = value;
+		return f(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14);
+	}
+	else
+	{
+		static_assert(N == max_fields);
+		auto &[m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15] = value;
+		return f(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15);
+	}
+}
+
+template <typename... Field>
+struct field_list
+{
+};
+
+struct collect_types
+{
+	template <typename... Member>
+	constexpr field_list<Member...> operator() (Member &...) const noexcept
+	{
+		return {};
+	}
+};
+
+template <typename Content>
+using fields = decltype(apply_members<field_count<Content>()>(std::declval<Content &>(), collect_types{}));
+
+template <typename... Field>
+consteval bool valid_fields (field_list<Field...>) noexcept
+{
+	if constexpr ((__field::field<Field> && ...))
+	{
+		return (std::is_trivially_copyable_v<__field::native_of<Field::attribute>> && ...)
+			&& __attribute_list::distinct<Field::attribute.type...>();
+	}
+	else
+	{
+		return false;
+	}
+}
+
+template <typename Content>
+consteval bool valid () noexcept
+{
+	if constexpr (field_count<Content>() == no_count)
+	{
+		return false;
+	}
+	else
+	{
+		return valid_fields(fields<Content>{});
+	}
+}
+
+template <typename Protocol, typename... Field>
+consteval bool usable_fields (field_list<Field...>) noexcept
+{
+	return (usable_with<decltype(Field::attribute), Protocol> && ...);
+}
+
+template <typename Content, typename Protocol>
+concept usable = usable_fields<Protocol>(fields<Content>{})
+	&& ((!has_method_message<Content>) || usable_with<Content, Protocol>);
+
+template <typename Content, typename... Value>
+constexpr Content make (Value &&...values) noexcept
+{
+	if constexpr (has_method_message<Content>)
+	{
+		return Content{{}, std::forward<Value>(values)...};
+	}
+	else
+	{
+		return Content{std::forward<Value>(values)...};
+	}
+}
+
+} // namespace __message_content
+
+/**
+ * True if \a T is a message content struct: aggregate of a limited number of fields (\ref required, \ref optional,
+ * \ref flag, \ref repeated), without base or with nested message base of \ref method only. Native types are trivially
+ * copyable, and no attribute has more than one field.
+ */
+template <typename T>
+concept message_content = __message_content::valid<T>();
 
 } // namespace turner
