@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -25,6 +26,7 @@ using namespace std::string_view_literals;
 using turner::stun;
 using turner::turn;
 using turner_test::peer_address;
+using turner_test::server_address;
 
 template <auto Attribute>
 concept can_require = requires
@@ -441,123 +443,374 @@ static_assert(designated_with_dont_fragment<bool>);
 static_assert(!designated_with_dont_fragment<int>);
 static_assert(!designated_with_dont_fragment<std::true_type>);
 
+template <auto Attribute, size_t N>
+concept can_repeat = requires
+{
+	typename turner::repeated<Attribute, N>;
+};
+
+using peers = turner::repeated<turn::xor_peer_address, 2>;
+using channels = turner::repeated<turn::channel_number, 3>;
+using usernames = turner::repeated<stun::username, 2>;
+
+static_assert(can_repeat<turn::xor_peer_address, 1>);
+static_assert(!can_repeat<turn::xor_peer_address, 0>);
+static_assert(!can_repeat<turn::dont_fragment, 1>);
+static_assert(!can_repeat<42, 1>);
+static_assert(
+	std::same_as<
+		std::remove_const_t<decltype(peers::attribute)>,
+		std::remove_const_t<decltype(turn::xor_peer_address)>
+	>
+);
+static_assert(std::same_as<peers::native_type, turner::transport_address>);
+static_assert(peers::capacity == 2);
+
+static_assert(std::is_nothrow_default_constructible_v<peers>);
+static_assert(std::is_trivially_copyable_v<peers>);
+static_assert(std::is_trivially_destructible_v<peers>);
+static_assert(std::same_as<peers::const_iterator, const turner::transport_address *>);
+static_assert(std::ranges::contiguous_range<const peers>);
+static_assert(std::ranges::sized_range<const peers>);
+static_assert(std::ranges::common_range<const peers>);
+
+using address = turner::transport_address;
+static_assert(std::is_constructible_v<peers, address>);
+static_assert(std::is_constructible_v<peers, address, address>);
+static_assert(!std::is_constructible_v<peers, address, address, address>);
+static_assert(std::is_constructible_v<peers, const relayed &>);
+static_assert(std::is_constructible_v<channels, uint16_t, const channel &>);
+static_assert(!std::is_constructible_v<channels, int>);
+static_assert(!std::is_constructible_v<channels, uint16_t, to_int>);
+static_assert(!std::is_constructible_v<channels, const bandwidth &>);
+static_assert(!std::is_constructible_v<channels, std::string_view>);
+static_assert(std::is_constructible_v<usernames, const char *, std::string_view>);
+static_assert(!std::is_constructible_v<peers, peers, peers>);
+
+static_assert(!comparable<channels, channels>);
+static_assert(!comparable<channels, int>);
+static_assert(!testable<channels>);
+
+constexpr uint16_t first_channel = 0x4000;
+constexpr uint16_t second_channel = 0x4001;
+
+static_assert(channels{}.empty());
+static_assert(channels{first_channel, second_channel}.size() == 2);
+static_assert(channels{first_channel, second_channel}[1] == second_channel);
+static_assert(*(channels{first_channel, second_channel}.end() - 1) == second_channel);
+static_assert(channels{}.begin() == channels{}.end());
+static_assert(
+	[]
+	{
+		channels value;
+		value.push_back(0x4000);
+		value.push_back(0x4001);
+		const channels copy = value;
+		return copy.size() == 2 && copy[0] == 0x4000 && copy[1] == 0x4001;
+	}()
+);
+static_assert(
+	[]
+	{
+		channels value{first_channel};
+		value.push_back(second_channel);
+		value.push_back(0x4002);
+		int sum = 0;
+		for (const auto number: value)
+		{
+			sum += number;
+		}
+		channels assigned{second_channel};
+		assigned = value;
+		const bool full = assigned.size() == channels::capacity && assigned[2] == 0x4002;
+		assigned = {};
+		return full && assigned.empty() && sum == 0x4000 + 0x4001 + 0x4002;
+	}()
+);
+
+constexpr channels constant_channels{first_channel};
+static_assert(constant_channels.size() == 1 && constant_channels[0] == first_channel);
+
+constexpr usernames constant_usernames{"user", "other"sv};
+static_assert(constant_usernames[1] == "other"sv);
+static_assert(constant_usernames.begin()->size() == 4);
+
+struct repeated_content
+{
+	turner::required<turn::requested_transport> requested_transport;
+	turner::repeated<turn::xor_peer_address, 2> xor_peer_address{};
+};
+
+template <typename Value>
+concept designated_with_repeated_peer = requires(Value value)
+{
+	repeated_content{.requested_transport = turner::transport_protocol::udp, .xor_peer_address = {value}};
+};
+
+template <typename Ip, typename Port>
+concept designated_with_braced_repeated_peer = requires(Ip ip, Port port)
+{
+	repeated_content{.requested_transport = turner::transport_protocol::udp, .xor_peer_address = {{ip, port}}};
+};
+
+static_assert(designated_with_repeated_peer<address>);
+static_assert(designated_with_repeated_peer<relayed>);
+static_assert(!designated_with_repeated_peer<int>);
+static_assert(std::is_constructible_v<address, pal::net::ip::address, pal::net::ip::port_type>);
+static_assert(!designated_with_braced_repeated_peer<pal::net::ip::address, pal::net::ip::port_type>);
+
+struct channels_content
+{
+	channels channel_number{};
+};
+
+template <typename Value>
+concept designated_with_channel = requires(Value value)
+{
+	channels_content{.channel_number = {value}};
+};
+
+static_assert(designated_with_channel<uint16_t>);
+static_assert(designated_with_channel<channel>);
+static_assert(!designated_with_channel<int>);
+static_assert(!designated_with_channel<bandwidth>);
+
 TEST_CASE("field")
 {
 	SECTION("required")
 	{
 		const content value{.xor_peer_address = peer_address, .lifetime = 10min};
-		CHECK(*value.xor_peer_address == peer_address);
-		CHECK(value.xor_peer_address == peer_address);
-		CHECK(value.xor_peer_address->port == peer_address.port);
-		CHECK(value.lifetime == 600s);
-		CHECK(600s == value.lifetime);
-		CHECK(value.lifetime != 60s);
 
-		const std::chrono::seconds &native = value.lifetime;
-		CHECK(native == 600s);
+		SECTION("access")
+		{
+			CHECK(*value.xor_peer_address == peer_address);
+			CHECK(value.xor_peer_address->port == peer_address.port);
 
-		username name = "user";
-		CHECK(name == "user"sv);
-		name = "other";
-		CHECK(*name == "other"sv);
-		CHECK(name == "other");
-		CHECK("other" == name);
-		const std::string owner = "other";
-		CHECK(name == owner);
-		CHECK(name < "user"sv);
+			const std::chrono::seconds &native = value.lifetime;
+			CHECK(native == 600s);
+		}
 
-		const channel number{0x4000};
-		CHECK(number == 0x4000);
-		CHECK(0x4000 == number);
-		CHECK(number < 0x4001);
-		const transport protocol{turner::transport_protocol::udp};
-		CHECK(protocol == turner::transport_protocol::udp);
-		CHECK(turner::transport_protocol::udp == protocol);
-		CHECK(value.lifetime < 11min);
+		SECTION("comparison")
+		{
+			CHECK(value.xor_peer_address == peer_address);
+			CHECK(value.lifetime == 600s);
+			CHECK(600s == value.lifetime);
+			CHECK(value.lifetime != 60s);
+			CHECK(value.lifetime == value.lifetime);
+			CHECK(value.lifetime != lifetime{60s});
 
-		CHECK(value.lifetime == value.lifetime);
-		CHECK(value.lifetime != lifetime{60s});
+			username name = "user";
+			CHECK(name == "user"sv);
+			name = "other";
+			CHECK(*name == "other"sv);
+			CHECK(name == "other");
+			CHECK("other" == name);
+			const std::string owner = "other";
+			CHECK(name == owner);
 
-		const relayed address{{peer_address.address, peer_address.port}};
-		const content copy{.xor_peer_address = address, .lifetime = value.lifetime};
-		CHECK(copy.xor_peer_address == address);
-		CHECK(address == value.xor_peer_address);
+			const channel number{0x4000};
+			CHECK(number == 0x4000);
+			CHECK(0x4000 == number);
+			const transport protocol{turner::transport_protocol::udp};
+			CHECK(protocol == turner::transport_protocol::udp);
+			CHECK(turner::transport_protocol::udp == protocol);
+		}
 
-		const realm other = name;
-		CHECK(other == name);
+		SECTION("ordering")
+		{
+			const username name = "other";
+			CHECK(name < "user"sv);
+
+			const channel number{0x4000};
+			CHECK(number < 0x4001);
+			CHECK(value.lifetime < 11min);
+		}
+
+		SECTION("other attribute")
+		{
+			const relayed address{{peer_address.address, peer_address.port}};
+			const content copy{.xor_peer_address = address, .lifetime = value.lifetime};
+			CHECK(copy.xor_peer_address == address);
+			CHECK(address == value.xor_peer_address);
+
+			const username name = "other";
+			const realm other = name;
+			CHECK(other == name);
+		}
 	}
 
 	SECTION("optional")
 	{
 		optional_content value{.xor_peer_address = peer_address};
-		CHECK_FALSE(value.lifetime);
-		CHECK(value.lifetime != 600s);
-		CHECK(value.lifetime.value_or(10min) == 600s);
 
-		value.lifetime = 10min;
-		REQUIRE(value.lifetime);
-		CHECK(*value.lifetime == 600s);
-		CHECK(value.lifetime == 600s);
-		CHECK(600s == value.lifetime);
-		CHECK(value.lifetime.value_or(1min) == 600s);
-		CHECK(value.lifetime == lifetime{600s});
+		SECTION("empty")
+		{
+			CHECK_FALSE(value.lifetime);
+			CHECK(value.lifetime != 600s);
+		}
 
-		value.lifetime = {};
-		CHECK_FALSE(value.lifetime);
+		SECTION("assignment")
+		{
+			value.lifetime = 10min;
+			REQUIRE(value.lifetime);
+			CHECK(*value.lifetime == 600s);
+			CHECK(value.lifetime == 600s);
+			CHECK(600s == value.lifetime);
+			CHECK(value.lifetime == lifetime{600s});
 
-		const std::optional<std::chrono::seconds> none;
-		value.lifetime = none;
-		CHECK_FALSE(value.lifetime);
-		CHECK(value.lifetime == none);
+			value.lifetime = {};
+			CHECK_FALSE(value.lifetime);
 
-		const std::optional<std::chrono::seconds> some = 60s;
-		value.lifetime = some;
-		CHECK(value.lifetime == some);
-		CHECK(value.lifetime != none);
-		CHECK(some == value.lifetime);
-		CHECK(none != value.lifetime);
+			value.lifetime = 10min;
+			value.lifetime = std::nullopt;
+			CHECK_FALSE(value.lifetime);
+		}
 
-		value.lifetime = std::nullopt;
-		CHECK_FALSE(value.lifetime);
-		CHECK(none == value.lifetime);
+		SECTION("std::optional")
+		{
+			const std::optional<std::chrono::seconds> none;
+			value.lifetime = none;
+			CHECK_FALSE(value.lifetime);
+			CHECK(value.lifetime == none);
+			CHECK(none == value.lifetime);
 
-		const optional_relayed address{{peer_address.address, peer_address.port}};
-		const optional_peer peer = address;
-		REQUIRE(peer);
-		CHECK(peer->port == peer_address.port);
-		CHECK(peer == address);
-		CHECK(peer == value.xor_peer_address);
-		CHECK(optional_peer{} == optional_relayed{});
-		CHECK(peer != optional_relayed{});
+			const std::optional<std::chrono::seconds> some = 60s;
+			value.lifetime = some;
+			CHECK(value.lifetime == some);
+			CHECK(value.lifetime != none);
+			CHECK(some == value.lifetime);
+			CHECK(none != value.lifetime);
+		}
 
-		optional_peer assigned;
-		assigned = address;
-		CHECK(assigned == address);
+		SECTION("other attribute")
+		{
+			const optional_relayed address{{peer_address.address, peer_address.port}};
+			const optional_peer peer = address;
+			REQUIRE(peer);
+			CHECK(peer->port == peer_address.port);
+			CHECK(peer == address);
+			CHECK(peer == value.xor_peer_address);
+			CHECK(optional_peer{} == optional_relayed{});
+			CHECK(peer != optional_relayed{});
 
-		const relayed required_address{{peer_address.address, peer_address.port}};
-		optional_peer other;
-		other = required_address;
-		CHECK(other == required_address);
-		CHECK(required_address == other);
+			optional_peer assigned;
+			assigned = address;
+			CHECK(assigned == address);
 
-		const std::string owner = "user";
-		const optional_username name;
-		CHECK(name.value_or(owner) == "user"sv);
+			const relayed required_address{{peer_address.address, peer_address.port}};
+			optional_peer other;
+			other = required_address;
+			CHECK(other == required_address);
+			CHECK(required_address == other);
+		}
+
+		SECTION("value_or")
+		{
+			CHECK(value.lifetime.value_or(10min) == 600s);
+			value.lifetime = 10min;
+			CHECK(value.lifetime.value_or(1min) == 600s);
+
+			const std::string owner = "user";
+			const optional_username name;
+			CHECK(name.value_or(owner) == "user"sv);
+		}
 	}
 
 	SECTION("flag")
 	{
 		flag_content value{.requested_transport = turner::transport_protocol::udp};
-		CHECK_FALSE(value.dont_fragment);
 
-		value.dont_fragment = true;
-		CHECK(value.dont_fragment);
+		SECTION("default")
+		{
+			CHECK_FALSE(value.dont_fragment);
+		}
 
-		value.dont_fragment = {};
-		CHECK_FALSE(value.dont_fragment);
+		SECTION("assignment")
+		{
+			value.dont_fragment = true;
+			CHECK(value.dont_fragment);
 
-		const flag_content present{.requested_transport = turner::transport_protocol::udp, .dont_fragment = true};
-		CHECK(present.dont_fragment);
+			value.dont_fragment = {};
+			CHECK_FALSE(value.dont_fragment);
+		}
+
+		SECTION("designated initializer")
+		{
+			const flag_content present{.requested_transport = turner::transport_protocol::udp, .dont_fragment = true};
+			CHECK(present.dont_fragment);
+		}
+	}
+
+	SECTION("repeated")
+	{
+		repeated_content value{.requested_transport = turner::transport_protocol::udp};
+
+		SECTION("empty")
+		{
+			CHECK(value.xor_peer_address.empty());
+			CHECK(value.xor_peer_address.size() == 0);
+			CHECK(value.xor_peer_address.begin() == value.xor_peer_address.end());
+		}
+
+		SECTION("push_back")
+		{
+			value.xor_peer_address.push_back(peer_address);
+			value.xor_peer_address.push_back({server_address.address, server_address.port});
+			REQUIRE(value.xor_peer_address.size() == 2);
+			CHECK_FALSE(value.xor_peer_address.empty());
+			CHECK(value.xor_peer_address[0] == peer_address);
+			CHECK(value.xor_peer_address[1] == server_address);
+		}
+
+		SECTION("iteration")
+		{
+			value.xor_peer_address = {peer_address, server_address};
+
+			std::vector<turner::transport_address> seen;
+			for (const auto &address: value.xor_peer_address)
+			{
+				seen.push_back(address);
+			}
+			CHECK(seen == std::vector{peer_address, server_address});
+			CHECK(value.xor_peer_address.begin()->port == peer_address.port);
+
+			const std::span<const turner::transport_address> span = value.xor_peer_address;
+			CHECK(span.size() == 2);
+			CHECK(span[1] == server_address);
+		}
+
+		SECTION("assignment")
+		{
+			value.xor_peer_address = {server_address, peer_address};
+			REQUIRE(value.xor_peer_address.size() == 2);
+			CHECK(value.xor_peer_address[0] == server_address);
+			CHECK(value.xor_peer_address[1] == peer_address);
+
+			value.xor_peer_address = {};
+			CHECK(value.xor_peer_address.empty());
+		}
+
+		SECTION("designated initializer")
+		{
+			const relayed relayed_address{{peer_address.address, peer_address.port}};
+			const repeated_content listed{
+				.requested_transport = turner::transport_protocol::udp,
+				.xor_peer_address = {relayed_address, server_address},
+			};
+			REQUIRE(listed.xor_peer_address.size() == 2);
+			CHECK(listed.xor_peer_address[0] == peer_address);
+			CHECK(listed.xor_peer_address[1] == server_address);
+
+			const repeated_content copy = listed;
+			CHECK(copy.xor_peer_address[1] == server_address);
+		}
+
+		SECTION("string_view values")
+		{
+			const usernames names{"user", "other"sv};
+			CHECK(names[0] == "user"sv);
+			CHECK(names[1] == "other"sv);
+		}
 	}
 }
 

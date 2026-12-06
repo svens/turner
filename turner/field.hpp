@@ -6,8 +6,11 @@
  */
 
 #include <turner/attribute.hpp>
+#include <array>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -283,6 +286,109 @@ public:
 private:
 
 	bool present_ = false;
+};
+
+/**
+ * Field that holds values of up to \a N occurrences of \a Attribute, which has one, in message order. Empty by
+ * default, or constructed from one to \a N arguments, each anything convertible to native type except an arithmetic
+ * value of another type, field of another attribute included; an argument is not accepted as <tt>{args}</tt>.
+ * \ref push_back takes native type, so it accepts both. Values are contiguous. Has no comparisons.
+ */
+template <auto Attribute, size_t N>
+	requires __field::valued<Attribute> && (N > 0)
+class repeated
+{
+public:
+
+	/// Attribute of the field
+	static constexpr auto attribute = Attribute;
+
+	/// Native type of attribute value
+	using native_type = __field::native_of<Attribute>;
+
+	/// Maximum number of values
+	static constexpr size_t capacity = N;
+
+	/// Contiguous iterator over values
+	using const_iterator = const native_type *;
+
+	/// Construct empty
+	constexpr repeated () noexcept = default;
+
+	/// Construct with \a values
+	template <typename... U>
+		requires (sizeof...(U) >= 1 && sizeof...(U) <= N) && (__field::converting_argument<U, repeated> && ...)
+	constexpr repeated (U &&...values) noexcept
+	{
+		(append(std::forward<U>(values)), ...);
+	}
+
+	/// Return number of values
+	[[nodiscard]] constexpr size_t size () const noexcept
+	{
+		return size_;
+	}
+
+	/// Return true if field holds no values
+	[[nodiscard]] constexpr bool empty () const noexcept
+	{
+		return size_ == 0;
+	}
+
+	/// Return iterator to first value
+	[[nodiscard]] constexpr const_iterator begin () const noexcept
+	{
+		return size_ ? storage_.values.data() : nullptr;
+	}
+
+	/// Return iterator past last value
+	[[nodiscard]] constexpr const_iterator end () const noexcept
+	{
+		return begin() + size_;
+	}
+
+	/// Return value at \a index, which must be less than size()
+	[[nodiscard]] constexpr const native_type &operator[] (size_t index) const noexcept
+	{
+		return storage_.values[index];
+	}
+
+	/// Append \a value to field, which must hold less than \ref capacity values
+	constexpr void push_back (const native_type &value) noexcept
+	{
+		append(value);
+	}
+
+private:
+
+	union storage
+	{
+		char none{};
+		std::array<native_type, N> values;
+	};
+
+	storage storage_{};
+	size_t size_ = 0;
+
+	template <typename U>
+	constexpr void append (U &&value) noexcept
+	{
+		if (size_ == 0)
+		{
+			fill(native_type{std::forward<U>(value)}, std::make_index_sequence<N>{});
+		}
+		else
+		{
+			std::construct_at(&storage_.values[size_], native_type{std::forward<U>(value)});
+		}
+		++size_;
+	}
+
+	template <size_t... I>
+	constexpr void fill (const native_type &value, std::index_sequence<I...>) noexcept
+	{
+		std::construct_at(&storage_.values, std::array<native_type, N>{((void)I, value)...});
+	}
 };
 
 } // namespace turner
