@@ -22,7 +22,7 @@ namespace turner
 namespace
 {
 
-constexpr uint16_t data_indication_type = 0x0115;
+constexpr uint16_t data_indication_type = msturn::message_type(0x005, message_class::indication);
 
 struct header_and_cookie
 {

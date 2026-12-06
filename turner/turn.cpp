@@ -23,7 +23,7 @@ using __wire::attribute_header_size;
 constexpr uint8_t first_channel_first_byte = turn::channel_number_value::first >> 8;
 constexpr uint8_t last_channel_first_byte = turn::channel_number_value::last >> 8;
 
-constexpr uint16_t data_indication_type = 0x0017;
+constexpr uint16_t data_indication_type = turn::message_type(0x007, message_class::indication);
 
 } // namespace
 

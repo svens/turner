@@ -6,6 +6,7 @@ list(APPEND turner_sources
 	turner/field.hpp
 	turner/integrity.hpp
 	turner/integrity.cpp
+	turner/method.hpp
 	turner/msturn.hpp
 	turner/msturn.cpp
 	turner/protocol_error.hpp
@@ -31,6 +32,7 @@ list(APPEND turner_test_sources
 	turner/error.test.cpp
 	turner/field.test.cpp
 	turner/integrity.test.cpp
+	turner/method.test.cpp
 	turner/msturn.bench.cpp
 	turner/msturn.test.cpp
 	turner/protocol_error.test.cpp

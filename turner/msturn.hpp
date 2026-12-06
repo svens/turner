@@ -8,6 +8,7 @@
 #include <turner/__wire.hpp>
 #include <turner/attribute.hpp>
 #include <turner/integrity.hpp>
+#include <turner/method.hpp>
 #include <turner/protocol_error.hpp>
 #include <turner/reader.hpp>
 #include <turner/session.hpp>
@@ -28,6 +29,8 @@ namespace __msturn
 {
 
 inline constexpr size_t value_alignment = 4;
+
+inline constexpr std::array<uint16_t, 4> class_bits{0x0000, 0x0110, 0x0100, 0x0110};
 
 using error_code_value = turner::error_code_value<
 	0xffff - turner::error_code_value<>::min_size - (value_alignment - 1)
@@ -75,6 +78,17 @@ struct msturn
 
 	/// Attribute padding boundary
 	static constexpr size_t attribute_alignment = 1;
+
+	/// Largest method number
+	static constexpr uint16_t max_method_number = 0x00ff;
+
+	/// Return message type of method \a number in message class \a type: method number with class bits 0x0100
+	/// for success, 0x0110 for failure and indication. Success of one method may equal failure or indication of
+	/// another.
+	[[nodiscard]] static constexpr uint16_t message_type (uint16_t number, message_class type) noexcept
+	{
+		return number | __msturn::class_bits[std::to_underlying(type)];
+	}
 
 	/// Error code as turner::error_code_value with reason of any length. On write, reason is padded with spaces
 	/// to multiple of 4 bytes; on read, reason is returned as is, padding included.

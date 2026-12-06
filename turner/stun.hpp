@@ -9,6 +9,7 @@
 #include <turner/attribute.hpp>
 #include <turner/error.hpp>
 #include <turner/integrity.hpp>
+#include <turner/method.hpp>
 #include <turner/reader.hpp>
 #include <turner/value.hpp>
 #include <pal/packed_struct.hpp>
@@ -54,6 +55,8 @@ struct password_algorithm
 
 static_assert(pal::packed_struct<password_algorithm>);
 
+inline constexpr std::array<uint16_t, 4> class_bits{0x0000, 0x0010, 0x0100, 0x0110};
+
 } // namespace __stun
 
 /**
@@ -80,6 +83,21 @@ struct stun
 
 	/// Attribute padding boundary
 	static constexpr size_t attribute_alignment = 4;
+
+	/// Largest method number
+	static constexpr uint16_t max_method_number = 0x0fff;
+
+	/// Return message type of method \a number in message class \a type: method bits interleaved with class bits
+	/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-5
+	[[nodiscard]] static constexpr uint16_t message_type (uint16_t number, message_class type) noexcept
+	{
+		return static_cast<uint16_t>(
+			(number & 0x000f)
+			| ((number & 0x0070) << 1)
+			| ((number & 0x0f80) << 2)
+			| __stun::class_bits[std::to_underlying(type)]
+		);
+	}
 
 	/// Password algorithm number
 	/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-18.5
