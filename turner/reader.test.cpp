@@ -161,6 +161,16 @@ using msturn_echo = echo_method<turner::msturn, 0x010>;
 
 using enum turner::message_class;
 
+struct hiding_method: turner::method<turner::stun, 0x003, hiding_method>
+{
+	struct success: success_type
+	{
+		turner::optional<turner::stun::realm> method_type{};
+		turner::optional<turner::stun::nonce> type{};
+	};
+};
+
+static_assert(can_respond<turner::stun, hiding_method::success>);
 static_assert(can_respond<turner::stun, stun_echo::success>);
 static_assert(can_respond<turner::turn, stun_echo::success>);
 static_assert(can_respond<turner::stun, stun_echo::failure>);
@@ -638,7 +648,7 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 	}
 
 	auto request_buffer = make_buffer();
-	const auto request_message = writer_type{request_buffer, TestType::message_type, TestType::transaction_id}
+	const auto request_message = writer_type{request_buffer, TestType::transaction_id, TestType::message_type}
 		.write(attribute, "abcd")
 		.finish();
 	REQUIRE(request_message);
@@ -670,7 +680,11 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 			REQUIRE(other_key);
 
 			auto message_buffer = make_buffer();
-			const auto message = writer_type{message_buffer, TestType::message_type, TestType::transaction_id}
+			const auto message = writer_type{
+				message_buffer,
+				TestType::transaction_id,
+				TestType::message_type
+			}
 				.write(attribute, "abcd")
 				.finish(key);
 			REQUIRE(message);
@@ -912,7 +926,7 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 		SECTION("round trip")
 		{
 			auto written = make_buffer();
-			const auto message = writer_type{written, TestType::message_type, TestType::transaction_id}
+			const auto message = writer_type{written, TestType::transaction_id, TestType::message_type}
 				.write(texts{.required_text = "a", .optional_text = "b", .repeated_text = {"c", "d"}})
 				.finish();
 			REQUIRE(message);
@@ -1036,7 +1050,7 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 		};
 
 		auto buffer = make_buffer();
-		const auto request_size = writer_type{buffer, TestType::message_type, TestType::transaction_id}
+		const auto request_size = writer_type{buffer, TestType::transaction_id, TestType::message_type}
 			.write(required_text, "a")
 			.finish()
 			.transform([](auto message) noexcept { return message.size(); });
@@ -1122,7 +1136,7 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 		SECTION("message size limit")
 		{
 			auto large = make_buffer(Protocol::header_size + 0xffff + 1024);
-			REQUIRE(writer_type{large, TestType::message_type, TestType::transaction_id}.finish());
+			REQUIRE(writer_type{large, TestType::transaction_id, TestType::message_type}.finish());
 			auto large_request = parse<Protocol>(large);
 
 			auto response = std::move(large_request)

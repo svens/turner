@@ -6,7 +6,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <array>
+#include <concepts>
 #include <cstddef>
+#include <span>
 #include <vector>
 
 namespace
@@ -36,27 +38,36 @@ concept readable = requires(const turner::message_reader<Protocol> &message)
 };
 
 template <typename Protocol, typename Content>
-concept writable = requires(turner::message_writer<Protocol> &writer, const Content &content)
-{
-	writer.write(content);
-};
+concept usable = turner::message_content<Content> && readable<Protocol, Content>;
 
 template <typename Protocol, typename Content>
-concept usable = turner::message_content<Content> && readable<Protocol, Content> && writable<Protocol, Content>;
+concept startable = usable<Protocol, Content> && std::constructible_from<
+	turner::message_writer<Protocol>,
+	std::span<std::byte>,
+	const typename Protocol::transaction_id &,
+	const Content &
+>;
 
-static_assert(usable<stun, stun::binding::request>);
-static_assert(usable<stun, stun::binding::success>);
-static_assert(usable<stun, stun::binding::failure>);
-static_assert(usable<stun, stun::binding::indication>);
-static_assert(usable<stun, stun::credentials>);
-static_assert(usable<stun, stun::challenge>);
+template <typename Protocol, typename Content>
+concept appendable = usable<Protocol, Content>
+	&& requires(turner::message_writer<Protocol> &writer, const Content &content)
+	{
+		writer.write(content);
+	};
 
-static_assert(usable<turner::turn, stun::binding::request>);
-static_assert(usable<turner::turn, stun::binding::success>);
-static_assert(usable<turner::turn, stun::binding::failure>);
-static_assert(usable<turner::turn, stun::binding::indication>);
-static_assert(usable<turner::turn, stun::credentials>);
-static_assert(usable<turner::turn, stun::challenge>);
+static_assert(startable<stun, stun::binding::request>);
+static_assert(startable<stun, stun::binding::success>);
+static_assert(startable<stun, stun::binding::failure>);
+static_assert(startable<stun, stun::binding::indication>);
+static_assert(appendable<stun, stun::credentials>);
+static_assert(appendable<stun, stun::challenge>);
+
+static_assert(startable<turner::turn, stun::binding::request>);
+static_assert(startable<turner::turn, stun::binding::success>);
+static_assert(startable<turner::turn, stun::binding::failure>);
+static_assert(startable<turner::turn, stun::binding::indication>);
+static_assert(appendable<turner::turn, stun::credentials>);
+static_assert(appendable<turner::turn, stun::challenge>);
 
 static_assert(stun::binding::request::type == 0x0001);
 static_assert(stun::binding::success::type == 0x0101);
@@ -124,8 +135,7 @@ TEST_CASE("stun")
 	SECTION("binding: write indication")
 	{
 		auto buffer = make_buffer();
-		const auto message = turner::message_writer<stun>{buffer, stun::binding::indication::type, stun_id}
-			.write(stun::binding::indication{})
+		const auto message = turner::message_writer<stun>{buffer, stun_id, stun::binding::indication{}}
 			.finish();
 		CHECK(hex(message) == hex(turner_test::stun_message::binding_indication));
 	}
@@ -133,9 +143,11 @@ TEST_CASE("stun")
 	SECTION("binding: write failure")
 	{
 		auto buffer = make_buffer();
-		const auto message = turner::message_writer<stun>{buffer, stun::binding::failure::type, stun_id}
-			.write(stun::binding::failure{.error_code = turner::protocol_errc::unauthorized})
-			.finish();
+		const auto message = turner::message_writer<stun>{
+			buffer,
+			stun_id,
+			stun::binding::failure{.error_code = turner::protocol_errc::unauthorized}
+		}.finish();
 		CHECK(hex(message) == hex(turner_test::stun_message::binding_error));
 	}
 
@@ -143,9 +155,11 @@ TEST_CASE("stun")
 	{
 		const auto address = GENERATE(turner_test::peer_address, turner_test::rfc5769_ipv6_address);
 		auto buffer = make_buffer();
-		const auto message = turner::message_writer<stun>{buffer, stun::binding::success::type, stun_id}
-			.write(stun::binding::success{.xor_mapped_address = address})
-			.finish();
+		const auto message = turner::message_writer<stun>{
+			buffer,
+			stun_id,
+			stun::binding::success{.xor_mapped_address = address}
+		}.finish();
 		REQUIRE(message);
 
 		std::vector<std::byte> copy;
@@ -173,11 +187,7 @@ TEST_CASE("stun")
 	SECTION("challenge: respond and read")
 	{
 		auto buffer = make_buffer();
-		REQUIRE(
-			turner::message_writer<stun>{buffer, stun::binding::request::type, stun_id}
-				.write(stun::binding::request{})
-				.finish()
-		);
+		REQUIRE(turner::message_writer<stun>{buffer, stun_id, stun::binding::request{}}.finish());
 
 		const auto message = parse<stun>(buffer)
 			.to_response(stun::binding::failure{.error_code = turner::protocol_errc::unauthorized})
@@ -212,8 +222,11 @@ TEST_CASE("stun")
 	SECTION("challenge: nonce missing")
 	{
 		auto buffer = make_buffer();
-		const auto message = turner::message_writer<stun>{buffer, stun::binding::failure::type, stun_id}
-			.write(stun::binding::failure{.error_code = turner::protocol_errc::unauthorized})
+		const auto message = turner::message_writer<stun>{
+			buffer,
+			stun_id,
+			stun::binding::failure{.error_code = turner::protocol_errc::unauthorized}
+		}
 			.write(stun::realm, "example.org")
 			.finish();
 		REQUIRE(message);

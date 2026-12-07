@@ -74,7 +74,7 @@ struct allocate
 	{
 		std::vector<std::byte> buffer(256);
 		return written(
-			turner::message_writer<msturn>{buffer, type, msturn_id}
+			turner::message_writer<msturn>{buffer, msturn_id, type}
 				.write(msturn::ms_version, msturn::protocol_version::v4)
 				.write(
 					msturn::ms_service_quality,
@@ -113,7 +113,7 @@ struct authenticated_allocate
 		auto integrity = key();
 		std::vector<std::byte> buffer(256);
 		return written(
-			turner::message_writer<msturn>{buffer, type, msturn_id}
+			turner::message_writer<msturn>{buffer, msturn_id, type}
 				.write(msturn::ms_version, msturn::protocol_version::v4)
 				.write(msturn::username, "user")
 				.write(msturn::realm, "realm")
@@ -148,7 +148,7 @@ struct send_request
 		const std::vector<std::byte> payload(Size);
 		std::vector<std::byte> buffer(256 + Size);
 		return written(
-			turner::message_writer<msturn>{buffer, type, msturn_id}
+			turner::message_writer<msturn>{buffer, msturn_id, type}
 				.write(msturn::ms_version, msturn::protocol_version::v4)
 				.write(msturn::ms_sequence_number, {.connection_id = {}, .sequence = 1})
 				.write(msturn::destination_address, peer_address)
@@ -197,7 +197,7 @@ struct set_active_destination
 		auto integrity = key();
 		std::vector<std::byte> buffer(256);
 		return written(
-			turner::message_writer<msturn>{buffer, type, msturn_id}
+			turner::message_writer<msturn>{buffer, msturn_id, type}
 				.write(msturn::ms_version, msturn::protocol_version::v4)
 				.write(msturn::ms_sequence_number, {.connection_id = {}, .sequence = 1})
 				.write(msturn::destination_address, peer_address)
@@ -254,8 +254,8 @@ TEST_CASE("msturn/tcp_allocate", "[!benchmark]")
 	std::vector<std::byte> buffer(256);
 	const auto allocate = turner::message_writer<msturn>{
 		std::span{buffer}.subspan(msturn::frame_header_size),
-		0x0003,
-		msturn_id
+		msturn_id,
+		0x0003
 	}
 		.write(msturn::ms_version, msturn::protocol_version::v4)
 		.write(msturn::username, "user")

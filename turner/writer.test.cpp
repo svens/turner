@@ -49,14 +49,16 @@ using msturn_writer = turner::message_writer<turner::msturn>;
 static_assert(std::same_as<turn_writer::protocol_type, turner::turn>);
 static_assert(!std::constructible_from<turn_writer, std::span<std::byte>>);
 static_assert(!std::constructible_from<turn_writer, std::span<std::byte>, const turner::turn::transaction_id &>);
-static_assert(!std::constructible_from<msturn_writer, std::span<std::byte>, uint16_t, const turner::turn::transaction_id &>);
+static_assert(
+	!std::constructible_from<msturn_writer, std::span<std::byte>, const turner::turn::transaction_id &, uint16_t>
+);
 static_assert(!std::is_default_constructible_v<turn_writer>);
 static_assert(
 	std::is_nothrow_constructible_v<
 		turn_writer,
 		std::span<std::byte>,
-		uint16_t,
-		const turner::turn::transaction_id &
+		const turner::turn::transaction_id &,
+		uint16_t
 	>
 );
 
@@ -122,6 +124,44 @@ static_assert(
 	>
 );
 static_assert(noexcept(std::declval<turn_writer &>().write(std::declval<const lifetime_content &>())));
+
+struct lifetime_method: turner::method<turner::turn, 0x004, lifetime_method>
+{
+	struct request: request_type
+	{
+		turner::optional<turner::turn::lifetime> lifetime{};
+	};
+};
+
+struct msturn_ping: turner::method<turner::msturn, 0x001, msturn_ping>
+{
+	struct request: request_type
+	{
+	};
+};
+
+template <typename Writer, typename Content>
+concept can_start = std::constructible_from<
+	Writer,
+	std::span<std::byte>,
+	const typename Writer::protocol_type::transaction_id &,
+	const Content &
+>;
+
+static_assert(can_start<msturn_writer, msturn_ping::request>);
+static_assert(!can_start<stun_writer, lifetime_method::request>);
+static_assert(!can_start<turn_writer, msturn_ping::request>);
+static_assert(!can_start<msturn_writer, turner::stun::binding::request>);
+static_assert(!can_start<turn_writer, lifetime_content>);
+static_assert(!can_write_one<turn_writer &, lifetime_method::request>);
+static_assert(
+	std::is_nothrow_constructible_v<
+		turn_writer,
+		std::span<std::byte>,
+		const turner::turn::transaction_id &,
+		const lifetime_method::request &
+	>
+);
 
 template <typename Protocol, uint16_t Type>
 constexpr auto text_attribute = turner::attribute<Protocol, turner::string_value<16>, Type>;
@@ -222,7 +262,7 @@ TEMPLATE_TEST_CASE("writer", "", stun, turn, msturn)
 	using Protocol = typename TestType::protocol_type;
 	const auto writer = [](std::span<std::byte> into)
 	{
-		return turner::message_writer<Protocol>{into, TestType::message_type, TestType::transaction_id};
+		return turner::message_writer<Protocol>{into, TestType::transaction_id, TestType::message_type};
 	};
 	constexpr auto attribute = TestType::attribute;
 	constexpr auto attributes_offset = turner::__wire::attributes_offset<Protocol>;
@@ -294,6 +334,63 @@ TEMPLATE_TEST_CASE("writer", "", stun, turn, msturn)
 			REQUIRE(with);
 			const auto request = parse_as<Protocol>(*with, copy);
 			CHECK(request.read(attribute) == "a");
+		}
+	}
+
+	SECTION("method content")
+	{
+		struct echo: turner::method<Protocol, 0x001, echo>
+		{
+			struct request: turner::method<Protocol, 0x001, echo>::request_type
+			{
+				turner::required<TestType::attribute> text;
+			};
+		};
+		using request = typename echo::request;
+		const auto start = [](std::span<std::byte> into, const request &content)
+		{
+			return turner::message_writer<Protocol>{into, TestType::transaction_id, content};
+		};
+
+		SECTION("same as type and attribute writes")
+		{
+			auto expected_buffer = make_buffer();
+			const auto expected = turner::message_writer<Protocol>{
+				expected_buffer,
+				TestType::transaction_id,
+				request::type
+			}
+				.write(attribute, "a")
+				.finish();
+			const auto message = start(buffer, request{.text = "a"}).finish();
+			REQUIRE(expected);
+			CHECK(hex(message) == hex(expected));
+		}
+
+		SECTION("header does not fit")
+		{
+			auto small = make_array<attributes_offset - 1>();
+			CHECK(start(small, request{.text = "a"}).finish()
+				==
+				failed(turner::errc::buffer_too_small)
+			);
+		}
+
+		SECTION("attribute does not fit")
+		{
+			auto exact = make_array<attributes_offset>();
+			CHECK(start(exact, request{.text = "a"}).finish()
+				==
+				failed(turner::errc::buffer_too_small)
+			);
+		}
+
+		SECTION("value above max size")
+		{
+			CHECK(start(buffer, request{.text = too_long}).finish()
+				==
+				failed(turner::errc::unexpected_attribute_length)
+			);
 		}
 	}
 
@@ -792,20 +889,20 @@ TEST_CASE("writer/protocol specific")
 
 	SECTION("stun: binding indication")
 	{
-		const auto message = stun_writer{buffer, 0x0011, stun_id}.finish();
+		const auto message = stun_writer{buffer, stun_id, 0x0011}.finish();
 		CHECK(hex(message) == hex(turner_test::stun_message::binding_indication));
 	}
 
 	SECTION("stun: binding request with fingerprint")
 	{
-		const auto message = stun_writer{buffer, 0x0001, stun_id}
+		const auto message = stun_writer{buffer, stun_id, 0x0001}
 			.finish(turner::stun::fingerprint);
 		CHECK(hex(message) == hex(turner_test::stun_message::binding_request_fingerprint));
 	}
 
 	SECTION("stun: binding request with attribute and fingerprint")
 	{
-		const auto message = stun_writer{buffer, 0x0001, stun_id}
+		const auto message = stun_writer{buffer, stun_id, 0x0001}
 			.write(turner::stun::software, "hello")
 			.finish(turner::stun::fingerprint);
 		CHECK(hex(message) == hex(turner_test::stun_message::binding_request_software_fingerprint));
@@ -813,7 +910,7 @@ TEST_CASE("writer/protocol specific")
 
 	SECTION("stun: padding is zeroed")
 	{
-		const auto message = stun_writer{buffer, 0x0001, stun_id}
+		const auto message = stun_writer{buffer, stun_id, 0x0001}
 			.write(turner::stun::software, "hello")
 			.write(turner::stun::software, "abc")
 			.write(turner::stun::software, "abcd")
@@ -831,7 +928,7 @@ TEST_CASE("writer/protocol specific")
 	SECTION("stun: padding does not fit")
 	{
 		auto small = make_array<29>();
-		CHECK(stun_writer{small, 0x0001, stun_id}
+		CHECK(stun_writer{small, stun_id, 0x0001}
 			.write(turner::stun::software, "hello")
 			.finish()
 			==
@@ -841,7 +938,7 @@ TEST_CASE("writer/protocol specific")
 
 	SECTION("turn: allocate request")
 	{
-		const auto message = turn_writer{buffer, 0x0003, stun_id}
+		const auto message = turn_writer{buffer, stun_id, 0x0003}
 			.write(turner::turn::requested_transport, turner::transport_protocol::udp)
 			.finish();
 		CHECK(hex(message) == hex(turner_test::turn_message::allocate_request));
@@ -854,7 +951,7 @@ TEST_CASE("writer/protocol specific")
 
 	SECTION("turn: allocate request with flag")
 	{
-		const auto message = turn_writer{buffer, 0x0003, stun_id}
+		const auto message = turn_writer{buffer, stun_id, 0x0003}
 			.write(turner::turn::dont_fragment)
 			.write(turner::turn::requested_transport, turner::transport_protocol::udp)
 			.finish();
@@ -873,18 +970,18 @@ TEST_CASE("writer/protocol specific")
 			turner::required<turner::turn::requested_transport> requested_transport;
 		};
 
-		const auto with_flag = turn_writer{buffer, 0x0003, stun_id}
+		const auto with_flag = turn_writer{buffer, stun_id, 0x0003}
 			.write(allocate{.dont_fragment = true, .requested_transport = turner::transport_protocol::udp})
 			.finish();
 		CHECK(hex(with_flag) == hex(turner_test::turn_message::allocate_request_dont_fragment));
 
-		const auto without_flag = turn_writer{buffer, 0x0003, stun_id}
+		const auto without_flag = turn_writer{buffer, stun_id, 0x0003}
 			.write(allocate{.requested_transport = turner::transport_protocol::udp})
 			.finish();
 		CHECK(hex(without_flag) == hex(turner_test::turn_message::allocate_request));
 	}
 
-	SECTION("turn: content without fields")
+	SECTION("turn: method content without fields")
 	{
 		struct create_permission: turner::method<turner::turn, 0x008, create_permission>
 		{
@@ -893,15 +990,31 @@ TEST_CASE("writer/protocol specific")
 			};
 		};
 
-		const auto message = turn_writer{buffer, 0x0108, stun_id}
-			.write(create_permission::success{})
-			.finish();
+		const auto message = turn_writer{buffer, stun_id, create_permission::success{}}.finish();
 		CHECK(hex(message) == hex(turner_test::turn_message::create_permission_success));
+	}
+
+	SECTION("turn: method content with fields named like base members")
+	{
+		struct hiding_method: turner::method<turner::turn, 0x080, hiding_method>
+		{
+			struct indication: indication_type
+			{
+				turner::required<turner::turn::lifetime> type;
+				turner::optional<turner::turn::username> protocol_type{};
+			};
+		};
+
+		const auto message = turn_writer{buffer, stun_id, hiding_method::indication{.type = 600s}}.finish();
+		REQUIRE(message);
+		const auto indication = parse_as<turner::turn>(*message, copy);
+		CHECK(indication.type() == hiding_method::indication_type::type);
+		CHECK(indication.read(turner::turn::lifetime) == 600s);
 	}
 
 	SECTION("turn: refresh request")
 	{
-		const auto message = turn_writer{buffer, 0x0004, stun_id}
+		const auto message = turn_writer{buffer, stun_id, 0x0004}
 			.write(turner::turn::lifetime, 0s)
 			.finish();
 		CHECK(hex(message) == hex(turner_test::turn_message::refresh_request));
@@ -913,7 +1026,7 @@ TEST_CASE("writer/protocol specific")
 
 	SECTION("turn: send indication")
 	{
-		const auto message = turn_writer{buffer, 0x0016, stun_id}
+		const auto message = turn_writer{buffer, stun_id, 0x0016}
 			.write(turner::turn::xor_peer_address, peer_address)
 			.write(turner::turn::data, as_bytes("hello"))
 			.finish();
@@ -929,7 +1042,7 @@ TEST_CASE("writer/protocol specific")
 
 	SECTION("turn: data indication")
 	{
-		const auto message = turn_writer{buffer, 0x0017, stun_id}
+		const auto message = turn_writer{buffer, stun_id, 0x0017}
 			.write(turner::turn::xor_peer_address, peer_address)
 			.write(turner::turn::data, as_bytes("hello"))
 			.finish();
@@ -938,7 +1051,7 @@ TEST_CASE("writer/protocol specific")
 
 	SECTION("turn: create permission request")
 	{
-		const auto message = turn_writer{buffer, 0x0008, stun_id}
+		const auto message = turn_writer{buffer, stun_id, 0x0008}
 			.write(turner::turn::xor_peer_address, peer_address)
 			.finish();
 		CHECK(hex(message) == hex(turner_test::turn_message::create_permission_request));
@@ -946,7 +1059,7 @@ TEST_CASE("writer/protocol specific")
 
 	SECTION("turn: channel bind request")
 	{
-		const auto message = turn_writer{buffer, 0x0009, stun_id}
+		const auto message = turn_writer{buffer, stun_id, 0x0009}
 			.write(turner::turn::channel_number, uint16_t{0x4000})
 			.write(turner::turn::xor_peer_address, peer_address)
 			.finish();
@@ -960,7 +1073,7 @@ TEST_CASE("writer/protocol specific")
 
 	SECTION("msturn: allocate request")
 	{
-		const auto message = msturn_writer{buffer, 0x0003, msturn_id}
+		const auto message = msturn_writer{buffer, msturn_id, 0x0003}
 			.write(turner::msturn::ms_version, turner::msturn::protocol_version::v4)
 			.write(
 				turner::msturn::ms_service_quality,
@@ -982,7 +1095,7 @@ TEST_CASE("writer/protocol specific")
 
 	SECTION("msturn: allocate request with empty attributes")
 	{
-		const auto message = msturn_writer{buffer, 0x0003, msturn_id}
+		const auto message = msturn_writer{buffer, msturn_id, 0x0003}
 			.write(turner::msturn::username, "")
 			.write(turner::msturn::ms_version, turner::msturn::protocol_version::v4)
 			.write(turner::msturn::realm, "")
@@ -992,7 +1105,7 @@ TEST_CASE("writer/protocol specific")
 
 	SECTION("msturn: send request")
 	{
-		const auto message = msturn_writer{buffer, 0x0004, msturn_id}
+		const auto message = msturn_writer{buffer, msturn_id, 0x0004}
 			.write(turner::msturn::ms_version, turner::msturn::protocol_version::v4)
 			.write(turner::msturn::data, as_bytes("abc"))
 			.write(turner::msturn::destination_address, server_address)
@@ -1007,7 +1120,7 @@ TEST_CASE("writer/protocol specific")
 
 	SECTION("msturn: data indication")
 	{
-		const auto message = msturn_writer{buffer, 0x0115, msturn_id}
+		const auto message = msturn_writer{buffer, msturn_id, 0x0115}
 			.write(turner::msturn::remote_address, server_address)
 			.write(turner::msturn::data, as_bytes("abc"))
 			.finish();
@@ -1016,7 +1129,7 @@ TEST_CASE("writer/protocol specific")
 
 	SECTION("msturn: set active destination request")
 	{
-		const auto message = msturn_writer{buffer, 0x0006, msturn_id}
+		const auto message = msturn_writer{buffer, msturn_id, 0x0006}
 			.write(turner::msturn::destination_address, server_address)
 			.finish();
 		CHECK(hex(message) == hex(turner_test::msturn_message::set_active_destination_request));
@@ -1028,7 +1141,7 @@ TEST_CASE("writer/protocol specific")
 		auto sha256 = turner_test::sha256_key<turner::stun>();
 		const auto request = [&]
 		{
-			return stun_writer{buffer, 0x0001, stun_id}
+			return stun_writer{buffer, stun_id, 0x0001}
 				.write(turner::stun::username, "user");
 		};
 
@@ -1048,7 +1161,7 @@ TEST_CASE("writer/protocol specific")
 		auto key = turner::stun::integrity_key::sha256(*md5);
 		REQUIRE(key);
 		CHECK(hex(
-				stun_writer{buffer, 0x0001, stun_id}
+				stun_writer{buffer, stun_id, 0x0001}
 					.write(turner::stun::username, "user")
 					.finish(*key)
 			)
@@ -1061,7 +1174,7 @@ TEST_CASE("writer/protocol specific")
 	{
 		auto key = turner_test::sha1_key<turner::stun>();
 		CHECK(hex(
-				turn_writer{buffer, 0x0003, stun_id}
+				turn_writer{buffer, stun_id, 0x0003}
 					.write(turner::turn::requested_transport, turner::transport_protocol::udp)
 					.finish(key)
 			)
@@ -1076,7 +1189,7 @@ TEST_CASE("writer/protocol specific")
 		auto sha256 = turner_test::sha256_key<turner::msturn>();
 		const auto request = [&]
 		{
-			return msturn_writer{buffer, 0x0003, msturn_id}
+			return msturn_writer{buffer, msturn_id, 0x0003}
 				.write(turner::msturn::username, integrity::username)
 				.write(turner::msturn::realm, integrity::quoted_realm)
 				.write(turner::msturn::nonce, integrity::nonce);
@@ -1091,7 +1204,7 @@ TEST_CASE("writer/protocol specific")
 		auto key = turner_test::sha1_key<turner::msturn>();
 		const auto request = [&](size_t username_size)
 		{
-			return msturn_writer{buffer, 0x0003, msturn_id}
+			return msturn_writer{buffer, msturn_id, 0x0003}
 				.write(turner::msturn::username, std::string(username_size, 'u'))
 				.finish(key);
 		};
@@ -1111,7 +1224,7 @@ TEST_CASE("writer/protocol specific")
 		});
 		REQUIRE(key);
 		CHECK(hex(
-				msturn_writer{buffer, 0x0003, msturn_id}
+				msturn_writer{buffer, msturn_id, 0x0003}
 					.write(turner::msturn::nonce, nonce)
 					.finish(*key)
 			)
@@ -1122,7 +1235,7 @@ TEST_CASE("writer/protocol specific")
 
 	SECTION("msturn: IPv4 below min_size of IPv6-only endpoint")
 	{
-		CHECK(msturn_writer{buffer, 0x0003, msturn_id}
+		CHECK(msturn_writer{buffer, msturn_id, 0x0003}
 			.write(turner::msturn::ms_alternate_mapped_address, server_address)
 			.finish()
 			==

@@ -79,7 +79,7 @@ struct allocate
 	{
 		std::vector<std::byte> buffer(256);
 		return written(
-			turner::message_writer<turn>{buffer, type, stun_id}
+			turner::message_writer<turn>{buffer, stun_id, type}
 				.write(turn::requested_transport, turner::transport_protocol::udp)
 				.finish()
 		);
@@ -110,7 +110,7 @@ struct authenticated_allocate
 		auto integrity = key();
 		std::vector<std::byte> buffer(256);
 		return written(
-			turner::message_writer<turn>{buffer, type, stun_id}
+			turner::message_writer<turn>{buffer, stun_id, type}
 				.write(turn::requested_transport, turner::transport_protocol::udp)
 				.write(turn::lifetime, 600s)
 				.write(turn::username, "user")
@@ -140,7 +140,7 @@ struct allocate_success
 		auto integrity = key();
 		std::vector<std::byte> buffer(256);
 		return written(
-			turner::message_writer<turn>{buffer, type, stun_id}
+			turner::message_writer<turn>{buffer, stun_id, type}
 				.write(turn::xor_relayed_address, peer_address)
 				.write(turn::lifetime, 600s)
 				.write(turn::xor_mapped_address, peer_address)
@@ -164,7 +164,7 @@ struct refresh
 		auto integrity = key();
 		std::vector<std::byte> buffer(256);
 		return written(
-			turner::message_writer<turn>{buffer, type, stun_id}
+			turner::message_writer<turn>{buffer, stun_id, type}
 				.write(turn::lifetime, 600s)
 				.write(turn::username, "user")
 				.write(turn::realm, "realm")
@@ -185,7 +185,7 @@ struct send_indication
 		const std::vector<std::byte> payload(Size);
 		std::vector<std::byte> buffer(256 + Size);
 		return written(
-			turner::message_writer<turn>{buffer, type, stun_id}
+			turner::message_writer<turn>{buffer, stun_id, type}
 				.write(turn::xor_peer_address, peer_address)
 				.write(turn::data, payload)
 				.finish()
@@ -226,7 +226,7 @@ struct create_permission
 		auto integrity = key();
 		std::vector<std::byte> buffer(256);
 		return written(
-			turner::message_writer<turn>{buffer, type, stun_id}
+			turner::message_writer<turn>{buffer, stun_id, type}
 				.write(turn::xor_peer_address, peer_address)
 				.write(turn::username, "user")
 				.write(turn::realm, "realm")
@@ -257,7 +257,7 @@ struct channel_bind
 		auto integrity = key();
 		std::vector<std::byte> buffer(256);
 		return written(
-			turner::message_writer<turn>{buffer, type, stun_id}
+			turner::message_writer<turn>{buffer, stun_id, type}
 				.write(turn::channel_number, 0x4000)
 				.write(turn::xor_peer_address, peer_address)
 				.write(turn::username, "user")

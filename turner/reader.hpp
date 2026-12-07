@@ -247,10 +247,16 @@ template <typename... Content>
 concept distinct_field_types = distinct_fields<Content...>();
 
 template <typename Content>
-concept success_content = std::derived_from<Content, typename Content::method_type::success_type>;
+concept success_content = std::same_as<
+	__message_content::base_of<Content>,
+	typename __message_content::base_of<Content>::method_type::success_type
+>;
 
 template <typename Content>
-concept failure_content = std::derived_from<Content, typename Content::method_type::failure_type>;
+concept failure_content = std::same_as<
+	__message_content::base_of<Content>,
+	typename __message_content::base_of<Content>::method_type::failure_type
+>;
 
 } // namespace __reader
 
@@ -490,7 +496,8 @@ public:
 	/// - \a content does not refer to bytes of the message
 	///
 	/// Request and everything read from it are invalid after the call, also if writer later fails. For a fallback
-	/// response, copy type() and transaction_id() beforehand and start a message_writer with
+	/// response, copy transaction_id() beforehand and start a message_writer with it and failure content of the
+	/// method, or, for standalone content, also copy type() and start with
 	/// <tt>Protocol::response_type<message_class::failure>(type)</tt>. Hold reader by value so that its later use
 	/// is reported as use after move.
 	template <message_content Content>
@@ -585,7 +592,7 @@ private:
 	[[nodiscard]] message_writer<Protocol> start_response (const Content &content) const noexcept
 	{
 		message_writer<Protocol> writer{buffer_, Protocol::template response_type<Class>(type())};
-		writer.write(content);
+		writer.write_fields(content);
 		return writer;
 	}
 

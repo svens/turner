@@ -1,38 +1,38 @@
 // Benchmark results
 //
 // benchmark                                                   Linux/GCC   macOS/clang   Windows/MSVC
-// binding_request/parse                                          4.6 ns        5.8 ns         9.2 ns
-// binding_request/write                                          2.5 ns        1.7 ns         6.3 ns
-// binding_request/respond                                       10.7 ns       15.2 ns        33.7 ns
-// binding_request_fingerprint/parse                             19.2 ns       16.0 ns        25.2 ns
-// binding_request_fingerprint/write                             12.1 ns       12.8 ns        32.5 ns
-// binding_request_fingerprint/respond                           35.4 ns       39.0 ns        75.8 ns
-// authenticated_binding_request<sha1>/parse                     13.2 ns       12.5 ns        13.2 ns
-// authenticated_binding_request<sha1>/read                      18.7 ns       14.4 ns        24.5 ns
-// authenticated_binding_request<sha1>/read content              18.0 ns       18.9 ns        26.0 ns
-// authenticated_binding_request<sha1>/verify                   274.7 ns      279.5 ns       314.2 ns
-// authenticated_binding_request<sha1>/write                    232.0 ns      253.6 ns       276.4 ns
-// authenticated_binding_request<sha1>/respond                  250.8 ns      275.4 ns       308.6 ns
-// authenticated_binding_request<sha256>/parse                   13.7 ns       12.8 ns        14.4 ns
-// authenticated_binding_request<sha256>/read                    17.9 ns       14.9 ns        25.6 ns
-// authenticated_binding_request<sha256>/read content            16.5 ns       18.9 ns        27.1 ns
-// authenticated_binding_request<sha256>/verify                 456.6 ns      429.6 ns       421.4 ns
-// authenticated_binding_request<sha256>/write                  402.6 ns      389.9 ns       423.5 ns
-// authenticated_binding_request<sha256>/respond                476.8 ns      396.0 ns       418.7 ns
-// binding_success<peer_address>/parse                           41.3 ns       41.4 ns        48.8 ns
-// binding_success<peer_address>/read                            65.5 ns       60.1 ns        73.4 ns
-// binding_success<peer_address>/read content                    54.3 ns       56.8 ns        67.8 ns
-// binding_success<peer_address>/verify                         269.6 ns      281.0 ns       297.0 ns
-// binding_success<peer_address>/write                          270.1 ns      290.2 ns       324.9 ns
-// binding_success<rfc5769_ipv6_address>/parse                   44.0 ns       48.9 ns        56.7 ns
-// binding_success<rfc5769_ipv6_address>/read                    61.3 ns       74.2 ns        91.0 ns
-// binding_success<rfc5769_ipv6_address>/read content            55.1 ns       63.7 ns        82.2 ns
-// binding_success<rfc5769_ipv6_address>/verify                 334.3 ns      353.3 ns       399.2 ns
-// binding_success<rfc5769_ipv6_address>/write                  336.1 ns      366.6 ns       454.4 ns
-// binding_failure/parse                                         13.9 ns       11.6 ns        14.0 ns
-// binding_failure/read                                          29.9 ns       27.7 ns        37.9 ns
-// binding_failure/read content                                  24.2 ns       22.8 ns        42.4 ns
-// binding_failure/write                                         12.9 ns       19.4 ns        36.2 ns
+// binding_request/parse                                          4.8 ns        5.7 ns         9.6 ns
+// binding_request/write                                          2.6 ns        1.8 ns         6.7 ns
+// binding_request/respond                                        9.0 ns       16.6 ns        35.1 ns
+// binding_request_fingerprint/parse                             19.7 ns       16.8 ns        25.7 ns
+// binding_request_fingerprint/write                             11.9 ns       12.6 ns        33.9 ns
+// binding_request_fingerprint/respond                           36.7 ns       39.0 ns        75.7 ns
+// authenticated_binding_request<sha1>/parse                     13.5 ns       10.9 ns        13.7 ns
+// authenticated_binding_request<sha1>/read                      17.3 ns       14.7 ns        26.8 ns
+// authenticated_binding_request<sha1>/read content              17.6 ns       19.3 ns        29.3 ns
+// authenticated_binding_request<sha1>/verify                   262.4 ns      261.6 ns       305.2 ns
+// authenticated_binding_request<sha1>/write                    220.5 ns      243.0 ns       282.4 ns
+// authenticated_binding_request<sha1>/respond                  249.2 ns      247.9 ns       313.1 ns
+// authenticated_binding_request<sha256>/parse                   13.3 ns       12.6 ns        13.5 ns
+// authenticated_binding_request<sha256>/read                    17.4 ns       15.2 ns        26.7 ns
+// authenticated_binding_request<sha256>/read content            18.1 ns       20.1 ns        27.9 ns
+// authenticated_binding_request<sha256>/verify                 443.5 ns      438.8 ns       423.5 ns
+// authenticated_binding_request<sha256>/write                  403.0 ns      392.6 ns       387.8 ns
+// authenticated_binding_request<sha256>/respond                423.9 ns      402.1 ns       413.8 ns
+// binding_success<peer_address>/parse                           42.3 ns       40.6 ns        47.0 ns
+// binding_success<peer_address>/read                            62.1 ns       62.7 ns        70.2 ns
+// binding_success<peer_address>/read content                    49.1 ns       53.8 ns        70.5 ns
+// binding_success<peer_address>/verify                         261.5 ns      260.5 ns       314.2 ns
+// binding_success<peer_address>/write                          260.6 ns      260.7 ns       341.9 ns
+// binding_success<rfc5769_ipv6_address>/parse                   46.6 ns       48.4 ns        59.2 ns
+// binding_success<rfc5769_ipv6_address>/read                    59.8 ns       73.1 ns        85.1 ns
+// binding_success<rfc5769_ipv6_address>/read content            50.3 ns       64.4 ns        85.5 ns
+// binding_success<rfc5769_ipv6_address>/verify                 331.9 ns      339.1 ns       413.5 ns
+// binding_success<rfc5769_ipv6_address>/write                  350.0 ns      344.4 ns       448.1 ns
+// binding_failure/parse                                         13.6 ns       11.0 ns        13.5 ns
+// binding_failure/read                                          29.4 ns       29.3 ns        37.9 ns
+// binding_failure/read content                                  26.2 ns       23.4 ns        42.0 ns
+// binding_failure/write                                         15.3 ns       18.3 ns        35.8 ns
 
 #include <turner/bench.hpp>
 #include <turner/attribute.hpp>
@@ -67,9 +67,7 @@ struct binding_request
 {
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer) noexcept
 	{
-		return turner::message_writer<stun>{buffer, stun::binding::request::type, stun_id}
-			.write(stun::binding::request{})
-			.finish();
+		return turner::message_writer<stun>{buffer, stun_id, stun::binding::request{}}.finish();
 	}
 
 	[[nodiscard]] static message_result respond (turner::message_reader<stun> request) noexcept
@@ -82,8 +80,7 @@ struct binding_request_fingerprint
 {
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer) noexcept
 	{
-		return turner::message_writer<stun>{buffer, stun::binding::request::type, stun_id}
-			.write(stun::binding::request{})
+		return turner::message_writer<stun>{buffer, stun_id, stun::binding::request{}}
 			.finish(stun::fingerprint);
 	}
 
@@ -107,8 +104,7 @@ struct authenticated_binding_request
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer)
 	{
-		return turner::message_writer<stun>{buffer, stun::binding::request::type, stun_id}
-			.write(stun::binding::request{})
+		return turner::message_writer<stun>{buffer, stun_id, stun::binding::request{}}
 			.write(stun::credentials{.username = "user"})
 			.finish(key());
 	}
@@ -133,9 +129,12 @@ struct binding_success
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer)
 	{
-		return turner::message_writer<stun>{buffer, stun::binding::success::type, stun_id}
+		return turner::message_writer<stun>{
+			buffer,
+			stun_id,
+			stun::binding::success{.xor_mapped_address = Mapped}
+		}
 			.write(stun::software, "test vector")
-			.write(stun::binding::success{.xor_mapped_address = Mapped})
 			.finish(key(), stun::fingerprint);
 	}
 };
@@ -147,11 +146,14 @@ struct binding_failure
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer) noexcept
 	{
-		return turner::message_writer<stun>{buffer, stun::binding::failure::type, stun_id}
-			.write(stun::binding::failure{
+		return turner::message_writer<stun>{
+			buffer,
+			stun_id,
+			stun::binding::failure{
 				.error_code = turner::protocol_errc::unknown_attribute,
 				.unknown_attributes = turner::attribute_type_list{{0x0024, 0x0025}},
-			}).finish();
+			}
+		}.finish();
 	}
 };
 

@@ -374,16 +374,16 @@ consteval bool usable_fields (field_list<Field...>) noexcept
 	return (usable_with<decltype(Field::attribute), Protocol> && ...);
 }
 
-template <typename Content, typename Protocol>
-concept usable = usable_fields<Protocol>(fields<Content>{})
-	&& ((!has_method_message<Content>) || usable_with<Content, Protocol>);
-
 template <typename Protocol, uint16_t Number, typename Self, message_class Class>
 __method::message<Protocol, Number, Self, Class> deduce_base (
 	const __method::message<Protocol, Number, Self, Class> &) noexcept;
 
 template <typename Content>
 using base_of = decltype(deduce_base(std::declval<const Content &>()));
+
+template <typename Content, typename Protocol>
+concept usable = usable_fields<Protocol>(fields<Content>{})
+	&& ((!has_method_message<Content>) || usable_with<base_of<Content>, Protocol>);
 
 template <typename Content, typename Result, typename... Value>
 constexpr Result make (Value &&...values) noexcept
