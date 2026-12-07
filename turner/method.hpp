@@ -367,7 +367,7 @@ consteval bool valid () noexcept
 	}
 	else
 	{
-		return valid_fields(fields<Content>{});
+		return (field_count<Content>() > 0 || has_method_message<Content>) && valid_fields(fields<Content>{});
 	}
 }
 
@@ -398,8 +398,8 @@ constexpr Content make (Value &&...values) noexcept
 
 /**
  * True if \a T is a message content struct: aggregate of a limited number of fields (\ref required, \ref optional,
- * \ref flag, \ref repeated), without base or with nested message base of \ref method only. Native types are trivially
- * copyable, and no attribute has more than one field.
+ * \ref flag, \ref repeated), without base or with nested message base of \ref method only, with at least one field or
+ * the base. Native types are trivially copyable, and no attribute has more than one field.
  */
 template <typename T>
 concept message_content = __message_content::valid<T>();

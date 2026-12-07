@@ -12,6 +12,7 @@
 #include <turner/integrity.hpp>
 #include <turner/method.hpp>
 #include <turner/value.hpp>
+#include <turner/writer.hpp>
 #include <pal/packed_struct.hpp>
 #include <pal/result.hpp>
 #include <algorithm>
@@ -107,49 +108,23 @@ template <typename Field>
 struct slot
 {
 	using type = Field;
-
-	[[nodiscard]] static bool missing (const type &) noexcept
-	{
-		return false;
-	}
-
-	[[nodiscard]] static type take (const type &value) noexcept
-	{
-		return value;
-	}
 };
 
 template <auto Attribute>
 struct slot<required<Attribute>>
 {
 	using type = std::optional<typename required<Attribute>::native_type>;
-
-	[[nodiscard]] static bool missing (const type &value) noexcept
-	{
-		return !value;
-	}
-
-	[[nodiscard]] static typename required<Attribute>::native_type take (const type &value) noexcept
-	{
-		return *value;
-	}
 };
 
 template <typename Field>
 using slot_t = typename slot<Field>::type;
-
-struct content_state
-{
-	std::error_code malformed{};
-	bool too_many = false;
-};
 
 template <typename Field>
 [[nodiscard]] bool read_field (
 	slot_t<Field> &slot,
 	const wire_attribute &attribute,
 	std::span<const std::byte> message,
-	content_state &state) noexcept
+	std::error_code &error) noexcept
 {
 	if (attribute.type != Field::attribute.type)
 	{
@@ -166,13 +141,13 @@ template <typename Field>
 	const auto value = read_value<typename decltype(Field::attribute)::value_type>(message, attribute.value);
 	if (!value)
 	{
-		state.malformed = value.error();
+		error = value.error();
 	}
 	else if constexpr (__field::is_repeated<Field>)
 	{
 		if (slot.size() == Field::capacity)
 		{
-			state.too_many = true;
+			error = make_error_code(errc::too_many_attributes);
 		}
 		else
 		{
@@ -190,6 +165,34 @@ template <typename Field>
 	return true;
 }
 
+template <typename Content, size_t I, typename... Field, typename... Value>
+[[nodiscard]] pal::result<Content> make_content (
+	__message_content::field_list<Field...> fields,
+	const std::tuple<slot_t<Field>...> &slots,
+	const Value &...values) noexcept
+{
+	if constexpr (I == sizeof...(Field))
+	{
+		return __message_content::make<Content>(values...);
+	}
+	else
+	{
+		const auto &slot = std::get<I>(slots);
+		if constexpr (__field::is_required<std::tuple_element_t<I, std::tuple<Field...>>>)
+		{
+			if (!slot)
+			{
+				return make_unexpected(errc::attribute_not_found);
+			}
+			return make_content<Content, I + 1>(fields, slots, values..., *slot);
+		}
+		else
+		{
+			return make_content<Content, I + 1>(fields, slots, values..., slot);
+		}
+	}
+}
+
 template <typename Content, typename Attributes, typename... Field, size_t... I>
 [[nodiscard]] pal::result<Content> read_content (
 	std::span<const std::byte> message,
@@ -204,7 +207,7 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 	else
 	{
 		std::tuple<slot_t<Field>...> slots{};
-		content_state state;
+		std::error_code error{};
 		for (const auto attribute: attributes)
 		{
 			if constexpr ((!__field::is_repeated<Field> && ...))
@@ -214,23 +217,25 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 					break;
 				}
 			}
-			static_cast<void>((read_field<Field>(std::get<I>(slots), attribute, message, state) || ...));
-			if (state.malformed)
+			static_cast<void>((read_field<Field>(std::get<I>(slots), attribute, message, error) || ...));
+			if (error && error != errc::too_many_attributes)
 			{
-				return pal::unexpected{state.malformed};
+				return pal::unexpected{error};
 			}
 		}
-		if (state.too_many)
+		if (error)
 		{
-			return make_unexpected(errc::too_many_attributes);
+			return pal::unexpected{error};
 		}
-		if ((slot<Field>::missing(std::get<I>(slots)) || ...))
-		{
-			return make_unexpected(errc::attribute_not_found);
-		}
-		return __message_content::make<Content>(slot<Field>::take(std::get<I>(slots))...);
+		return make_content<Content, 0>(__message_content::field_list<Field...>{}, slots);
 	}
 }
+
+template <typename Content>
+concept success_content = std::derived_from<Content, typename Content::method_type::success_type>;
+
+template <typename Content>
+concept failure_content = std::derived_from<Content, typename Content::method_type::failure_type>;
 
 } // namespace __reader
 
@@ -461,6 +466,40 @@ public:
 		);
 	}
 
+	/// Turn request into writer of its response, in place, with attributes of \a content written. \a content is
+	/// success or failure of a method, which sets class of response; the method is not checked against request.
+	/// Message type keeps method of request, with class bits replaced; transaction ID and Magic Cookie are kept.
+	///
+	/// Preconditions, not checked:
+	/// - message is a request
+	/// - \a content does not refer to bytes of the message
+	///
+	/// Request and everything read from it are invalid after the call, also if writer later fails. For a fallback
+	/// response, copy type() and transaction_id() beforehand and start a message_writer with
+	/// <tt>Protocol::response_type<message_class::failure>(type)</tt>. Hold reader by value so that its later use
+	/// is reported as use after move.
+	template <message_content Content>
+		requires __message_content::usable<Content, Protocol>
+			&& __message_content::has_method_message<Content>
+			&& (__reader::success_content<Content> || __reader::failure_content<Content>)
+	[[nodiscard]] message_writer<Protocol> to_response (const Content &content) && noexcept
+	{
+		constexpr auto response_class = __reader::success_content<Content>
+			? message_class::success
+			: message_class::failure;
+		return start_response<response_class>(content);
+	}
+
+	/// As to_response(const Content &), for \a content without method base: response class is \a Class.
+	template <message_class Class, message_content Content>
+		requires (Class == message_class::success || Class == message_class::failure)
+			&& __message_content::usable<Content, Protocol>
+			&& (!__message_content::has_method_message<Content>)
+	[[nodiscard]] message_writer<Protocol> to_response (const Content &content) && noexcept
+	{
+		return start_response<Class>(content);
+	}
+
 	/// Return comprehension-required attribute types present in message but not listed in given list, each
 	/// once, in message order. Types beyond attribute_type_list::capacity are dropped.
 	template <typename... Attribute>
@@ -516,6 +555,14 @@ private:
 	[[nodiscard]] std::span<const std::byte> message () const noexcept
 	{
 		return buffer_.first(__reader::message_size<Protocol>(buffer_));
+	}
+
+	template <message_class Class, typename Content>
+	[[nodiscard]] message_writer<Protocol> start_response (const Content &content) const noexcept
+	{
+		message_writer<Protocol> writer{buffer_, Protocol::template response_type<Class>(type())};
+		writer.write(content);
+		return writer;
 	}
 
 	friend Protocol;

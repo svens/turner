@@ -8,7 +8,9 @@
 #include <turner/__wire.hpp>
 #include <turner/attribute.hpp>
 #include <turner/error.hpp>
+#include <turner/field.hpp>
 #include <turner/integrity.hpp>
+#include <turner/method.hpp>
 #include <pal/result.hpp>
 #include <algorithm>
 #include <concepts>
@@ -75,6 +77,9 @@ std::span<const std::byte> make_data_indication (
 
 } // namespace __writer
 
+template <typename Protocol>
+class message_reader;
+
 /// Writer of \a Protocol message into caller's buffer. First failure is kept: later writes do nothing and
 /// finish() reports it.
 template <typename Protocol>
@@ -125,6 +130,24 @@ public:
 	Self &&write (this Self &&self, attribute_type<P, V, Type>) noexcept
 	{
 		self.template append<V>(Type, typename V::native_type{});
+		return std::forward<Self>(self);
+	}
+
+	/// Append attributes of fields of \a content, in field declaration order: required field always, optional field
+	/// if it holds a value, flag field if set, repeated field once per value. Fails as single-attribute write().
+	/// Method of \a content, if any, is not checked against message type.
+	template <typename Self, message_content Content>
+		requires __message_content::usable<Content, protocol_type>
+			&& (!std::is_const_v<std::remove_reference_t<Self>>)
+	Self &&write (this Self &&self, const Content &content) noexcept
+	{
+		__message_content::apply_members<__message_content::field_count<Content>()>(
+			content,
+			[&self](const auto &...field) noexcept
+			{
+				(self.write_field(field), ...);
+			}
+		);
 		return std::forward<Self>(self);
 	}
 
@@ -185,6 +208,14 @@ private:
 	size_t size_ = __wire::attributes_offset<protocol_type>;
 	errc error_{};
 
+	message_writer (std::span<std::byte> buffer, uint16_t type) noexcept
+		: buffer_{buffer.first((std::min)(buffer.size(), max_message_size))}
+	{
+		__wire::type_and_length::write(buffer_, type, 0);
+	}
+
+	friend class message_reader<protocol_type>;
+
 	[[nodiscard]] pal::result<void> check_room (size_t size) const noexcept
 	{
 		if (error_ != errc{})
@@ -234,6 +265,38 @@ private:
 			error_ = error;
 		}
 		buffer_ = {};
+	}
+
+	template <typename Field>
+	void write_field (const Field &field) noexcept
+	{
+		using value_type = typename decltype(Field::attribute)::value_type;
+		constexpr auto type = Field::attribute.type;
+		if constexpr (__field::is_required<Field>)
+		{
+			append<value_type>(type, *field);
+		}
+		else if constexpr (__field::is_optional<Field>)
+		{
+			if (field)
+			{
+				append<value_type>(type, *field);
+			}
+		}
+		else if constexpr (__field::is_flag<Field>)
+		{
+			if (field)
+			{
+				append<value_type>(type, typename value_type::native_type{});
+			}
+		}
+		else
+		{
+			for (const auto &value: field)
+			{
+				append<value_type>(type, value);
+			}
+		}
 	}
 
 	template <attribute_value V>

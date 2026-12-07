@@ -2,7 +2,9 @@
 #include <turner/writer.hpp>
 #include <turner/__wire.hpp>
 #include <turner/error.hpp>
+#include <turner/field.hpp>
 #include <turner/integrity.hpp>
+#include <turner/method.hpp>
 #include <turner/msturn.hpp>
 #include <turner/stun.hpp>
 #include <turner/turn.hpp>
@@ -88,6 +90,41 @@ static_assert(std::same_as<decltype(std::declval<turn_writer>().write(turner::tu
 static_assert(std::same_as<decltype(std::declval<turn_writer &>().write(turner::turn::dont_fragment)), turn_writer &>);
 static_assert(noexcept(std::declval<turn_writer &>().write(turner::turn::lifetime, std::chrono::seconds{})));
 static_assert(noexcept(std::declval<turn_writer &>().write(turner::turn::dont_fragment)));
+
+template <typename Writer, typename Argument>
+concept can_write_one = requires(Writer writer, const Argument &argument)
+{
+	writer.write(argument);
+};
+
+struct lifetime_content
+{
+	turner::required<turner::turn::lifetime> lifetime;
+};
+
+static_assert(can_write_one<turn_writer &, lifetime_content>);
+static_assert(can_write_one<turn_writer &&, lifetime_content>);
+static_assert(!can_write_one<const turn_writer &, lifetime_content>);
+static_assert(!can_write_one<stun_writer &, lifetime_content>);
+static_assert(!can_write_one<msturn_writer &, lifetime_content>);
+static_assert(!can_write_one<stun_writer &, std::remove_const_t<decltype(turner::stun::username)>>);
+static_assert(!can_write_one<stun_writer &, turner::stun::fingerprint_type>);
+static_assert(
+	!can_write_one<
+		stun_writer &,
+		std::remove_const_t<decltype(turner::attributes<turner::stun::username, turner::stun::realm>)>
+	>
+);
+static_assert(
+	std::same_as<
+		decltype(std::declval<turn_writer &>().write(std::declval<const lifetime_content &>())),
+		turn_writer &
+	>
+);
+static_assert(noexcept(std::declval<turn_writer &>().write(std::declval<const lifetime_content &>())));
+
+template <typename Protocol, uint16_t Type>
+constexpr auto text_attribute = turner::attribute<Protocol, turner::string_value<16>, Type>;
 
 template <typename Writer>
 concept can_finish = requires(Writer &&writer)
@@ -257,6 +294,87 @@ TEMPLATE_TEST_CASE("writer", "", stun, turn, msturn)
 			REQUIRE(with);
 			const auto request = parse_as<Protocol>(*with, copy);
 			CHECK(request.read(attribute) == "a");
+		}
+	}
+
+	SECTION("content")
+	{
+		constexpr auto optional_text = text_attribute<Protocol, 0x8081>;
+		constexpr auto repeated_text = text_attribute<Protocol, 0x8082>;
+
+		struct sample
+		{
+			turner::required<TestType::attribute> required_text;
+			turner::optional<text_attribute<Protocol, 0x8081>> optional_text{};
+			turner::repeated<text_attribute<Protocol, 0x8082>, 2> repeated_text{};
+		};
+
+		auto expected_buffer = make_buffer();
+
+		SECTION("all fields")
+		{
+			const auto message = writer(buffer)
+				.write(sample{.required_text = "a", .optional_text = "b", .repeated_text = {"c", "d"}})
+				.finish();
+			const auto expected = writer(expected_buffer)
+				.write(attribute, "a")
+				.write(optional_text, "b")
+				.write(repeated_text, "c")
+				.write(repeated_text, "d")
+				.finish();
+			CHECK(hex(message) == hex(expected));
+		}
+
+		SECTION("optional absent, repeated empty")
+		{
+			const auto message = writer(buffer).write(sample{.required_text = "a"}).finish();
+			const auto expected = writer(expected_buffer).write(attribute, "a").finish();
+			CHECK(hex(message) == hex(expected));
+		}
+
+		SECTION("repeated partial")
+		{
+			const auto message = writer(buffer)
+				.write(sample{.required_text = "a", .repeated_text = {"c"}})
+				.finish();
+			const auto expected = writer(expected_buffer)
+				.write(attribute, "a")
+				.write(repeated_text, "c")
+				.finish();
+			CHECK(hex(message) == hex(expected));
+		}
+
+		SECTION("mixed with single attribute")
+		{
+			const auto message = writer(buffer)
+				.write(repeated_text, "x")
+				.write(sample{.required_text = "a"})
+				.write(optional_text, "y")
+				.finish();
+			const auto expected = writer(expected_buffer)
+				.write(repeated_text, "x")
+				.write(attribute, "a")
+				.write(optional_text, "y")
+				.finish();
+			CHECK(hex(message) == hex(expected));
+		}
+
+		SECTION("above max_size")
+		{
+			auto large = make_buffer(2 * too_long.size());
+			CHECK(writer(large).write(sample{.required_text = too_long}).finish()
+				==
+				failed(turner::errc::unexpected_attribute_length)
+			);
+		}
+
+		SECTION("buffer too small")
+		{
+			auto exact = make_array<attributes_offset + 8>();
+			CHECK(writer(exact).write(sample{.required_text = "a", .optional_text = "b"}).finish()
+				==
+				failed(turner::errc::buffer_too_small)
+			);
 		}
 	}
 
@@ -745,6 +863,40 @@ TEST_CASE("writer/protocol specific")
 		REQUIRE(message);
 		const auto request = parse_as<turner::turn>(*message, copy);
 		CHECK(request.read(turner::turn::dont_fragment));
+	}
+
+	SECTION("turn: allocate request content")
+	{
+		struct allocate
+		{
+			turner::flag<turner::turn::dont_fragment> dont_fragment{};
+			turner::required<turner::turn::requested_transport> requested_transport;
+		};
+
+		const auto with_flag = turn_writer{buffer, 0x0003, stun_id}
+			.write(allocate{.dont_fragment = true, .requested_transport = turner::transport_protocol::udp})
+			.finish();
+		CHECK(hex(with_flag) == hex(turner_test::turn_message::allocate_request_dont_fragment));
+
+		const auto without_flag = turn_writer{buffer, 0x0003, stun_id}
+			.write(allocate{.requested_transport = turner::transport_protocol::udp})
+			.finish();
+		CHECK(hex(without_flag) == hex(turner_test::turn_message::allocate_request));
+	}
+
+	SECTION("turn: content without fields")
+	{
+		struct create_permission: turner::method<turner::turn, 0x008, create_permission>
+		{
+			struct success: success_type
+			{
+			};
+		};
+
+		const auto message = turn_writer{buffer, 0x0108, stun_id}
+			.write(create_permission::success{})
+			.finish();
+		CHECK(hex(message) == hex(turner_test::turn_message::create_permission_success));
 	}
 
 	SECTION("turn: refresh request")

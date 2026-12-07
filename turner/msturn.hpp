@@ -90,6 +90,15 @@ struct msturn
 		return number | __msturn::class_bits[std::to_underlying(type)];
 	}
 
+	/// Return message type of response of class \a Class to request of type \a request_type, which must have
+	/// request class bits
+	template <message_class Class>
+		requires (Class == message_class::success || Class == message_class::failure)
+	[[nodiscard]] static constexpr uint16_t response_type (uint16_t request_type) noexcept
+	{
+		return request_type | __msturn::class_bits[std::to_underlying(Class)];
+	}
+
 	/// Error code as turner::error_code_value with reason of any length. On write, reason is padded with spaces
 	/// to multiple of 4 bytes; on read, reason is returned as is, padding included.
 	struct error_code_value

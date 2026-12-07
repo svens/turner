@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace
@@ -112,6 +113,75 @@ static_assert(can_read_content<turner::msturn, msturn_ping::request>);
 static_assert(!can_read_content<turner::stun, msturn_ping::request>);
 static_assert(can_read_content<turner::turn, stun_ping::request>);
 static_assert(!can_read_content<turner::msturn, stun_ping::request>);
+
+template <typename Protocol, typename Content>
+concept can_respond = requires(turner::message_reader<Protocol> message, const Content &content)
+{
+	{ std::move(message).to_response(content) } -> std::same_as<turner::message_writer<Protocol>>;
+};
+
+template <typename Protocol, turner::message_class Class, typename Content>
+concept can_respond_as = requires(turner::message_reader<Protocol> message, const Content &content)
+{
+	{ std::move(message).template to_response<Class>(content) } -> std::same_as<turner::message_writer<Protocol>>;
+};
+
+template <typename Protocol, typename Content>
+concept can_respond_from_lvalue = requires(turner::message_reader<Protocol> &message, const Content &content)
+{
+	message.to_response(content);
+};
+
+template <typename Protocol, uint16_t Number>
+struct echo_method: turner::method<Protocol, Number, echo_method<Protocol, Number>>
+{
+	using base = turner::method<Protocol, Number, echo_method<Protocol, Number>>;
+
+	struct request: base::request_type
+	{
+	};
+
+	struct success: base::success_type
+	{
+		turner::required<Protocol::realm> realm;
+	};
+
+	struct failure: base::failure_type
+	{
+		turner::required<Protocol::error_code> error_code;
+	};
+
+	struct indication: base::indication_type
+	{
+	};
+};
+
+using stun_echo = echo_method<turner::stun, 0x002>;
+using msturn_echo = echo_method<turner::msturn, 0x010>;
+
+using enum turner::message_class;
+
+static_assert(can_respond<turner::stun, stun_echo::success>);
+static_assert(can_respond<turner::turn, stun_echo::success>);
+static_assert(can_respond<turner::stun, stun_echo::failure>);
+static_assert(!can_respond<turner::stun, stun_echo::request>);
+static_assert(!can_respond<turner::stun, stun_echo::indication>);
+static_assert(can_respond<turner::msturn, msturn_echo::success>);
+static_assert(can_respond<turner::msturn, msturn_echo::failure>);
+static_assert(!can_respond<turner::msturn, msturn_echo::request>);
+static_assert(!can_respond<turner::msturn, msturn_echo::indication>);
+static_assert(!can_respond<turner::msturn, stun_echo::success>);
+static_assert(!can_respond<turner::stun, msturn_echo::success>);
+static_assert(!can_respond<turner::stun, stun_content>);
+static_assert(can_respond_as<turner::stun, success, stun_content>);
+static_assert(can_respond_as<turner::stun, failure, stun_content>);
+static_assert(can_respond_as<turner::turn, failure, stun_content>);
+static_assert(!can_respond_as<turner::stun, request, stun_content>);
+static_assert(!can_respond_as<turner::stun, indication, stun_content>);
+static_assert(!can_respond_as<turner::stun, success, turn_content>);
+static_assert(!can_respond_as<turner::stun, success, stun_echo::success>);
+static_assert(!can_respond_as<turner::stun, failure, stun_echo::success>);
+static_assert(!can_respond_from_lvalue<turner::stun, stun_echo::success>);
 
 template <typename Protocol, uint16_t Type>
 constexpr auto text_attribute = turner::attribute<Protocol, turner::string_value<16>, Type>;
@@ -697,10 +767,6 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 			};
 		};
 
-		struct empty
-		{
-		};
-
 		SECTION("all present")
 		{
 			append<Protocol>(buffer, repeated_text.type, "c");
@@ -839,13 +905,168 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 			CHECK(reader.template read<typename echo::success>());
 		}
 
+		SECTION("round trip")
+		{
+			auto written = make_buffer();
+			const auto message = writer_type{written, TestType::message_type, TestType::transaction_id}
+				.write(texts{.required_text = "a", .optional_text = "b", .repeated_text = {"c", "d"}})
+				.finish();
+			REQUIRE(message);
+
+			const auto value = parse_as<Protocol>(*message, copy).template read<texts>();
+			REQUIRE(value);
+			CHECK(value->required_text == "a");
+			REQUIRE(value->optional_text);
+			CHECK(*value->optional_text == "b");
+			REQUIRE(value->repeated_text.size() == 2);
+			CHECK(value->repeated_text[0] == "c");
+			CHECK(value->repeated_text[1] == "d");
+		}
+
 		SECTION("no fields")
 		{
 			append<Protocol>(buffer, required_text.type, malformed);
 			const auto reader = finish();
 
-			CHECK(reader.template read<empty>());
 			CHECK(reader.template read<typename echo::success>());
+		}
+	}
+	SECTION("response")
+	{
+		constexpr auto required_text = required_attribute<Protocol>;
+		constexpr auto optional_text = optional_attribute<Protocol>;
+		const std::string long_text(decltype(required_text)::value_type::max_size, 'r');
+		constexpr auto success_type = Protocol::template response_type<turner::message_class::success>(
+			TestType::message_type
+		);
+		constexpr auto failure_type = Protocol::template response_type<turner::message_class::failure>(
+			TestType::message_type
+		);
+
+		struct echo: turner::method<Protocol, 0x001, echo>
+		{
+			struct success: turner::method<Protocol, 0x001, echo>::success_type
+			{
+				turner::required<required_attribute<Protocol>> required_text;
+			};
+
+			struct failure: turner::method<Protocol, 0x001, echo>::failure_type
+			{
+				turner::required<required_attribute<Protocol>> required_text;
+			};
+		};
+
+		struct standalone
+		{
+			turner::required<required_attribute<Protocol>> required_text;
+		};
+
+		struct ping: turner::method<Protocol, 0x002, ping>
+		{
+			struct success: turner::method<Protocol, 0x002, ping>::success_type
+			{
+			};
+		};
+
+		auto buffer = make_buffer();
+		const auto request_size = writer_type{buffer, TestType::message_type, TestType::transaction_id}
+			.write(required_text, "a")
+			.finish()
+			.transform([](auto message) noexcept { return message.size(); });
+		REQUIRE(request_size);
+		auto request = parse<Protocol>(buffer);
+
+		SECTION("success")
+		{
+			const auto message = std::move(request)
+				.to_response(typename echo::success{.required_text = long_text})
+				.finish();
+			REQUIRE(message);
+			CHECK(message->data() == buffer.data());
+			CHECK(message->size() > *request_size);
+
+			const auto response = parse_as<Protocol>(*message, copy);
+			CHECK(response.type() == success_type);
+			CHECK(response.transaction_id() == TestType::transaction_id);
+			CHECK(response.read(required_text) == long_text);
+		}
+
+		SECTION("error")
+		{
+			const auto message = std::move(request)
+				.to_response(typename echo::failure{.required_text = "e"})
+				.finish();
+			REQUIRE(message);
+
+			const auto response = parse_as<Protocol>(*message, copy);
+			CHECK(response.type() == failure_type);
+			CHECK(response.transaction_id() == TestType::transaction_id);
+			CHECK(response.read(required_text) == "e");
+		}
+
+		SECTION("content without fields")
+		{
+			const auto message = std::move(request).to_response(typename ping::success{}).finish();
+			REQUIRE(message);
+			CHECK(message->size() == turner::__wire::attributes_offset<Protocol>);
+
+			const auto response = parse_as<Protocol>(*message, copy);
+			CHECK(response.type() == success_type);
+			CHECK(std::ranges::empty(response.wire_attributes()));
+		}
+
+		SECTION("standalone content")
+		{
+			const auto message = std::move(request)
+				.template to_response<turner::message_class::failure>(standalone{.required_text = "e"})
+				.finish();
+			REQUIRE(message);
+
+			const auto response = parse_as<Protocol>(*message, copy);
+			CHECK(response.type() == failure_type);
+			CHECK(response.read(required_text) == "e");
+		}
+
+		SECTION("mixed with single attribute")
+		{
+			const auto message = std::move(request)
+				.to_response(typename echo::success{.required_text = "s"})
+				.write(optional_text, "o")
+				.finish();
+			REQUIRE(message);
+
+			const auto response = parse_as<Protocol>(*message, copy);
+			CHECK(response.read(required_text) == "s");
+			CHECK(response.read(optional_text) == "o");
+		}
+
+		SECTION("integrity")
+		{
+			auto key = turner_test::sha1_key<Protocol>();
+			const auto message = std::move(request)
+				.to_response(typename echo::success{.required_text = "s"})
+				.finish(key);
+			REQUIRE(message);
+
+			const auto response = parse_as<Protocol>(*message, copy);
+			CHECK(response.verify(key).has_value());
+		}
+
+		SECTION("message size limit")
+		{
+			auto large = make_buffer(Protocol::header_size + 0xffff + 1024);
+			REQUIRE(writer_type{large, TestType::message_type, TestType::transaction_id}.finish());
+			auto large_request = parse<Protocol>(large);
+
+			auto response = std::move(large_request)
+				.to_response(typename echo::success{.required_text = "s"});
+			const std::string value(decltype(attribute)::value_type::max_size, 'v');
+			const auto count = 0x10000 / (value.size() + turner::__wire::attribute_header_size) + 1;
+			for (size_t i = 0; i < count; ++i)
+			{
+				response.write(attribute, value);
+			}
+			CHECK(std::move(response).finish() == failed(turner::errc::buffer_too_small));
 		}
 	}
 }
@@ -1041,6 +1262,19 @@ TEST_CASE("reader/protocol specific")
 		const auto absent = parse<turner::turn>(without_flag).read<allocate>();
 		REQUIRE(absent);
 		CHECK_FALSE(absent->dont_fragment);
+	}
+
+	SECTION("content: turn required address")
+	{
+		struct create_permission
+		{
+			turner::required<turner::turn::xor_peer_address> xor_peer_address;
+		};
+
+		auto buffer = buffer_of(turner_test::turn_message::create_permission_request);
+		const auto request = parse<turner::turn>(buffer).read<create_permission>();
+		REQUIRE(request);
+		CHECK(request->xor_peer_address == turner_test::peer_address);
 	}
 }
 

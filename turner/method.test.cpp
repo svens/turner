@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace
@@ -63,6 +64,48 @@ static_assert(msturn::message_type(0x003, success) == 0x0103);
 static_assert(msturn::message_type(0x003, failure) == 0x0113);
 static_assert(msturn::message_type(0x004, request) == 0x0004);
 static_assert(msturn::message_type(0x005, indication) == 0x0115);
+
+static_assert(stun::response_type<success>(0x0001) == 0x0101);
+static_assert(stun::response_type<failure>(0x0001) == 0x0111);
+static_assert(turn::response_type<success>(0x0003) == 0x0103);
+static_assert(turn::response_type<failure>(0x0003) == 0x0113);
+static_assert(msturn::response_type<success>(0x0003) == 0x0103);
+static_assert(msturn::response_type<failure>(0x0003) == 0x0113);
+static_assert(msturn::response_type<success>(0x0010) == 0x0110);
+static_assert(msturn::response_type<failure>(0x0010) == 0x0110);
+
+template <typename Protocol>
+consteval bool response_type_matches_message_type () noexcept
+{
+	for (uint16_t number = 0; number <= Protocol::max_method_number; ++number)
+	{
+		const auto request_type = Protocol::message_type(number, request);
+		const auto success_type = Protocol::template response_type<success>(request_type);
+		const auto failure_type = Protocol::template response_type<failure>(request_type);
+		if (success_type != Protocol::message_type(number, success)
+			|| failure_type != Protocol::message_type(number, failure))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+static_assert(response_type_matches_message_type<stun>());
+static_assert(response_type_matches_message_type<msturn>());
+
+template <typename Protocol, turner::message_class Class>
+concept has_response_type = requires
+{
+	Protocol::template response_type<Class>(uint16_t{});
+};
+
+static_assert(has_response_type<stun, success>);
+static_assert(has_response_type<msturn, failure>);
+static_assert(!has_response_type<stun, request>);
+static_assert(!has_response_type<stun, indication>);
+static_assert(!has_response_type<msturn, request>);
+static_assert(!has_response_type<msturn, indication>);
 
 struct allocate: turner::method<turn, 0x003, allocate>
 {
@@ -328,7 +371,10 @@ public:
 };
 
 static_assert(turner::message_content<standalone_content>);
-static_assert(turner::message_content<empty_content>);
+static_assert(!turner::message_content<empty_content>);
+static_assert(!turner::message_content<std::remove_const_t<decltype(stun::username)>>);
+static_assert(!turner::message_content<stun::fingerprint_type>);
+static_assert(!turner::message_content<std::remove_const_t<decltype(turner::attributes<stun::username, stun::realm>)>>);
 static_assert(turner::message_content<allocate::request>);
 static_assert(turner::message_content<allocate::success>);
 static_assert(turner::message_content<sixteen_fields>);
