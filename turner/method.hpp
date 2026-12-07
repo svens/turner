@@ -189,16 +189,17 @@ consteval bool bases_first () noexcept
 	}
 }
 
-template <typename Content, size_t N>
-consteval base_kind base_of () noexcept
+template <typename Content>
+consteval base_kind base_kind_of () noexcept
 {
-	if constexpr (!bases_first<Content, N, base_probe<Content>>())
+	constexpr size_t n = initializer_count<Content>();
+	if constexpr (!bases_first<Content, n, base_probe<Content>>())
 	{
 		return base_kind::none;
 	}
-	else if constexpr (bases_first<Content, N, method_message_probe<Content>>()
-		&& !bases_first<Content, N, other_base_probe<Content>>()
-		&& !bases_first<Content, N, base_probe<Content>, base_probe<Content>>())
+	else if constexpr (bases_first<Content, n, method_message_probe<Content>>()
+		&& !bases_first<Content, n, other_base_probe<Content>>()
+		&& !bases_first<Content, n, base_probe<Content>, base_probe<Content>>())
 	{
 		return base_kind::method_message;
 	}
@@ -207,9 +208,6 @@ consteval base_kind base_of () noexcept
 		return base_kind::other;
 	}
 }
-
-template <typename Content>
-constexpr base_kind base_kind_of = base_of<Content, initializer_count<Content>()>();
 
 template <typename Content>
 consteval size_t field_count () noexcept
@@ -227,7 +225,7 @@ consteval size_t field_count () noexcept
 		}
 		else
 		{
-			constexpr auto base = base_kind_of<Content>;
+			constexpr auto base = base_kind_of<Content>();
 			constexpr size_t count = base == base_kind::method_message ? n - 1 : n;
 			return base == base_kind::other || count > max_fields ? no_count : count;
 		}
@@ -235,7 +233,7 @@ consteval size_t field_count () noexcept
 }
 
 template <typename Content>
-constexpr bool has_method_message = base_kind_of<Content> == base_kind::method_message;
+constexpr bool has_method_message = base_kind_of<Content>() == base_kind::method_message;
 
 template <size_t N, typename T, typename F>
 constexpr decltype(auto) apply_members (T &value, F &&f) noexcept
@@ -349,8 +347,7 @@ consteval bool valid_fields (field_list<Field...>) noexcept
 {
 	if constexpr ((__field::field<Field> && ...))
 	{
-		return (std::is_trivially_copyable_v<__field::native_of<Field::attribute>> && ...)
-			&& __attribute_list::distinct<Field::attribute.type...>();
+		return __attribute_list::distinct<Field::attribute.type...>();
 	}
 	else
 	{
@@ -381,16 +378,23 @@ template <typename Content, typename Protocol>
 concept usable = usable_fields<Protocol>(fields<Content>{})
 	&& ((!has_method_message<Content>) || usable_with<Content, Protocol>);
 
-template <typename Content, typename... Value>
-constexpr Content make (Value &&...values) noexcept
+template <typename Protocol, uint16_t Number, typename Self, message_class Class>
+__method::message<Protocol, Number, Self, Class> deduce_base (
+	const __method::message<Protocol, Number, Self, Class> &) noexcept;
+
+template <typename Content>
+using base_of = decltype(deduce_base(std::declval<const Content &>()));
+
+template <typename Content, typename Result, typename... Value>
+constexpr Result make (Value &&...values) noexcept
 {
 	if constexpr (has_method_message<Content>)
 	{
-		return Content{{}, std::forward<Value>(values)...};
+		return Result{std::in_place, base_of<Content>{}, std::forward<Value>(values)...};
 	}
 	else
 	{
-		return Content{std::forward<Value>(values)...};
+		return Result{std::in_place, std::forward<Value>(values)...};
 	}
 }
 
@@ -399,7 +403,7 @@ constexpr Content make (Value &&...values) noexcept
 /**
  * True if \a T is a message content struct: aggregate of a limited number of fields (\ref required, \ref optional,
  * \ref flag, \ref repeated), without base or with nested message base of \ref method only, with at least one field or
- * the base. Native types are trivially copyable, and no attribute has more than one field.
+ * the base. No attribute has more than one field.
  */
 template <typename T>
 concept message_content = __message_content::valid<T>();

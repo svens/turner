@@ -603,9 +603,6 @@ TEMPLATE_TEST_CASE("attribute/reader", "", stun, turn, msturn)
 constexpr auto test_ipv4 = pal::net::ip::make_address_v4(pal::net::ip::address_v4::bytes_type{192, 0, 2, 1});
 constexpr pal::net::ip::port_type stun_port{3478};
 constexpr pal::net::ip::port_type rfc5769_port{32853};
-constexpr auto rfc5769_ipv6 = pal::net::ip::make_address_v6(pal::net::ip::address_v6::bytes_type{
-	0x20, 0x01, 0x0d, 0xb8, 0x12, 0x34, 0x56, 0x78, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
-});
 constexpr auto test_ipv6 = pal::net::ip::make_address_v6(pal::net::ip::address_v6::bytes_type{
 	0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
 });
@@ -746,10 +743,7 @@ TEST_CASE("attribute/values")
 
 		auto ipv6_buffer = buffer_of(turner_test::rfc5769::ipv6_response, trailing_size);
 		const auto ipv6 = parse<turner::stun>(ipv6_buffer);
-		CHECK(ipv6.read(turner::stun::xor_mapped_address)
-			==
-			turner::transport_address{rfc5769_ipv6, rfc5769_port}
-		);
+		CHECK(ipv6.read(turner::stun::xor_mapped_address) == turner_test::rfc5769_ipv6_address);
 	}
 
 	SECTION("turn: addresses")

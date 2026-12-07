@@ -98,6 +98,10 @@ struct to_int
 
 static_assert(!std::is_convertible_v<to_int, channel>);
 static_assert(std::is_trivially_copyable_v<channel>);
+static_assert(std::is_trivially_copyable_v<peer>);
+static_assert(sizeof(channel) == sizeof(channel::native_type));
+static_assert(sizeof(peer) == sizeof(peer::native_type));
+static_assert(!std::is_default_constructible_v<peer>);
 static_assert(std::is_copy_assignable_v<channel>);
 
 static_assert(std::is_convertible_v<const channel &, const uint16_t &>);

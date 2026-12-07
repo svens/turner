@@ -16,10 +16,10 @@
 #include <pal/packed_struct.hpp>
 #include <pal/result.hpp>
 #include <algorithm>
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <ranges>
 #include <span>
 #include <system_error>
@@ -104,24 +104,10 @@ template <typename... Attribute, typename Attributes, size_t... I>
 	return values;
 }
 
-template <typename Field>
-struct slot
-{
-	using type = Field;
-};
-
-template <auto Attribute>
-struct slot<required<Attribute>>
-{
-	using type = std::optional<typename required<Attribute>::native_type>;
-};
-
-template <typename Field>
-using slot_t = typename slot<Field>::type;
-
-template <typename Field>
+template <size_t Index, typename Field>
 [[nodiscard]] bool read_field (
-	slot_t<Field> &slot,
+	Field &field,
+	uint32_t &found,
 	const wire_attribute &attribute,
 	std::span<const std::byte> message,
 	std::error_code &error) noexcept
@@ -130,9 +116,10 @@ template <typename Field>
 	{
 		return false;
 	}
+	constexpr uint32_t bit = uint32_t{1} << Index;
 	if constexpr (!__field::is_repeated<Field>)
 	{
-		if (slot)
+		if (found & bit)
 		{
 			return true;
 		}
@@ -145,52 +132,32 @@ template <typename Field>
 	}
 	else if constexpr (__field::is_repeated<Field>)
 	{
-		if (slot.size() == Field::capacity)
+		if (field.size() == Field::capacity)
 		{
 			error = make_error_code(errc::too_many_attributes);
 		}
 		else
 		{
-			slot.push_back(*value);
+			field.push_back(*value);
 		}
 	}
-	else if constexpr (__field::is_flag<Field>)
-	{
-		slot = true;
-	}
 	else
 	{
-		slot = *value;
-	}
-	return true;
-}
-
-template <typename Content, size_t I, typename... Field, typename... Value>
-[[nodiscard]] pal::result<Content> make_content (
-	__message_content::field_list<Field...> fields,
-	const std::tuple<slot_t<Field>...> &slots,
-	const Value &...values) noexcept
-{
-	if constexpr (I == sizeof...(Field))
-	{
-		return __message_content::make<Content>(values...);
-	}
-	else
-	{
-		const auto &slot = std::get<I>(slots);
-		if constexpr (__field::is_required<std::tuple_element_t<I, std::tuple<Field...>>>)
+		if constexpr (__field::is_flag<Field>)
 		{
-			if (!slot)
-			{
-				return make_unexpected(errc::attribute_not_found);
-			}
-			return make_content<Content, I + 1>(fields, slots, values..., *slot);
+			field = true;
+		}
+		else if constexpr (__field::is_required<Field>)
+		{
+			__field::access::set(field, *value);
 		}
 		else
 		{
-			return make_content<Content, I + 1>(fields, slots, values..., slot);
+			field.emplace(*value);
 		}
+		found |= bit;
 	}
+	return true;
 }
 
 template <typename Content, typename Attributes, typename... Field, size_t... I>
@@ -202,34 +169,82 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 {
 	if constexpr (sizeof...(Field) == 0)
 	{
-		return __message_content::make<Content>();
+		return __message_content::make<Content, pal::result<Content>>();
 	}
 	else
 	{
-		std::tuple<slot_t<Field>...> slots{};
-		std::error_code error{};
-		for (const auto attribute: attributes)
-		{
-			if constexpr ((!__field::is_repeated<Field> && ...))
+		constexpr uint32_t single = ((__field::is_repeated<Field> ? 0 : uint32_t{1} << I) | ...);
+		constexpr uint32_t required = ((__field::is_required<Field> ? uint32_t{1} << I : 0) | ...);
+		constexpr bool any_repeated = (__field::is_repeated<Field> || ...);
+
+		auto result = __message_content::make<Content, pal::result<Content>>(
+			__field::access::empty<Field>()...
+		);
+		const auto error = __message_content::apply_members<sizeof...(Field)>(
+			*result,
+			[&attributes, message](Field &...field) noexcept
 			{
-				if ((static_cast<bool>(std::get<I>(slots)) && ...))
+				uint32_t found = 0;
+				std::error_code error{};
+				for (const auto attribute: attributes)
 				{
-					break;
+					if constexpr (!any_repeated)
+					{
+						if (found == single)
+						{
+							break;
+						}
+					}
+					static_cast<void>((read_field<I>(field, found, attribute, message, error) || ...));
+					if (error && error != errc::too_many_attributes)
+					{
+						return error;
+					}
 				}
+				if (!error && (found & required) != required)
+				{
+					error = make_error_code(errc::attribute_not_found);
+				}
+				return error;
 			}
-			static_cast<void>((read_field<Field>(std::get<I>(slots), attribute, message, error) || ...));
-			if (error && error != errc::too_many_attributes)
-			{
-				return pal::unexpected{error};
-			}
-		}
+		);
 		if (error)
 		{
-			return pal::unexpected{error};
+			result = pal::unexpected{error};
 		}
-		return make_content<Content, 0>(__message_content::field_list<Field...>{}, slots);
+		return result;
 	}
 }
+
+template <typename... Field>
+consteval std::array<uint16_t, sizeof...(Field)> types_of (__message_content::field_list<Field...>) noexcept
+{
+	return {Field::attribute.type...};
+}
+
+template <typename... Content>
+consteval auto join_field_types () noexcept
+{
+	std::array<uint16_t, (__message_content::field_count<Content>() + ... + 0)> types{};
+	auto out = types.begin();
+	((out = std::ranges::copy(types_of(__message_content::fields<Content>{}), out).out), ...);
+	return types;
+}
+
+template <typename... Content>
+inline constexpr auto field_types = join_field_types<Content...>();
+
+template <typename... Content>
+consteval bool distinct_fields () noexcept
+{
+	return []<size_t... I>(std::index_sequence<I...>) noexcept
+	{
+		return __attribute_list::distinct<field_types<Content...>[I]...>();
+	}(std::make_index_sequence<field_types<Content...>.size()>{});
+}
+
+template <typename... Content>
+concept distinct_field_types = distinct_fields<Content...>();
 
 template <typename Content>
 concept success_content = std::derived_from<Content, typename Content::method_type::success_type>;
@@ -506,21 +521,30 @@ public:
 		requires usable_with<attribute_list<Attribute...>, Protocol>
 	[[nodiscard]] attribute_type_list unknown (attribute_list<Attribute...>) const noexcept
 	{
-		attribute_type_list types;
-		for (const auto attribute: wire_attributes())
-		{
-			if (types.size() == attribute_type_list::capacity)
+		return unknown_types(
+			[](uint16_t attribute_type) noexcept
 			{
-				break;
+				return __attribute_list::contains<Attribute...>(attribute_type);
 			}
-			if (__wire::comprehension_required(attribute.type)
-				&& !__attribute_list::contains<Attribute...>(attribute.type)
-				&& std::ranges::find(types, attribute.type) == types.end())
+		);
+	}
+
+	/// Return comprehension-required attribute types present in message but not attribute of any field of
+	/// \a Content, each once, in message order. Types beyond attribute_type_list::capacity are dropped. Fails to
+	/// compile if an attribute is field of more than one \a Content.
+	template <message_content... Content>
+		requires (sizeof...(Content) > 0)
+			&& (__message_content::usable<Content, Protocol> && ...)
+			&& __reader::distinct_field_types<Content...>
+	[[nodiscard]] attribute_type_list unknown () const noexcept
+	{
+		return unknown_types(
+			[](uint16_t attribute_type) noexcept
 			{
-				types.push_back(attribute.type);
+				return std::ranges::find(__reader::field_types<Content...>, attribute_type)
+					!= __reader::field_types<Content...>.end();
 			}
-		}
-		return types;
+		);
 	}
 
 	/// Return algorithm of message integrity attribute. For STUN and TURN, MESSAGE-INTEGRITY counts only as first
@@ -563,6 +587,26 @@ private:
 		message_writer<Protocol> writer{buffer_, Protocol::template response_type<Class>(type())};
 		writer.write(content);
 		return writer;
+	}
+
+	template <typename Known>
+	[[nodiscard]] attribute_type_list unknown_types (Known known) const noexcept
+	{
+		attribute_type_list types;
+		for (const auto attribute: wire_attributes())
+		{
+			if (types.size() == attribute_type_list::capacity)
+			{
+				break;
+			}
+			if (__wire::comprehension_required(attribute.type)
+				&& !known(attribute.type)
+				&& std::ranges::find(types, attribute.type) == types.end())
+			{
+				types.push_back(attribute.type);
+			}
+		}
+		return types;
 	}
 
 	friend Protocol;

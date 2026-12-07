@@ -8,6 +8,7 @@
 #include <turner/__wire.hpp>
 #include <turner/attribute.hpp>
 #include <turner/error.hpp>
+#include <turner/field.hpp>
 #include <turner/integrity.hpp>
 #include <turner/method.hpp>
 #include <turner/reader.hpp>
@@ -338,6 +339,10 @@ struct stun
 	/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-14.15
 	static constexpr auto alternate_server = attribute<stun, endpoint_value, 0x8023>;
 
+	struct binding;
+	struct credentials;
+	struct challenge;
+
 	/// Type of \ref fingerprint
 	class fingerprint_type
 	{
@@ -405,6 +410,71 @@ struct stun
 		std::span<std::byte> buffer,
 		size_t received
 	) noexcept;
+};
+
+/**
+ * Binding
+ * \see https://datatracker.ietf.org/doc/html/rfc8489#section-3
+ */
+struct stun::binding: method<stun, 0x001, binding>
+{
+	/// Binding request
+	struct request: request_type
+	{
+	};
+
+	/// Binding success response
+	struct success: success_type
+	{
+		/// XOR-MAPPED-ADDRESS
+		required<stun::xor_mapped_address> xor_mapped_address;
+	};
+
+	/// Binding error response
+	struct failure: failure_type
+	{
+		/// ERROR-CODE
+		required<stun::error_code> error_code;
+
+		/// UNKNOWN-ATTRIBUTES, with error code 420
+		optional<stun::unknown_attributes> unknown_attributes{};
+
+		/// ALTERNATE-SERVER, with error code 300
+		optional<stun::alternate_server> alternate_server{};
+
+		/// ALTERNATE-DOMAIN, with error code 300
+		optional<stun::alternate_domain> alternate_domain{};
+	};
+
+	/// Binding indication
+	struct indication: indication_type
+	{
+	};
+};
+
+/// Long-term credential attributes of request, each optional
+/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-9.2
+struct stun::credentials
+{
+	/// USERNAME
+	optional<stun::username> username{};
+
+	/// REALM
+	optional<stun::realm> realm{};
+
+	/// NONCE
+	optional<stun::nonce> nonce{};
+};
+
+/// Long-term credential challenge attributes of error response with error code 401 or 438
+/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-9.2.4
+struct stun::challenge
+{
+	/// REALM
+	required<stun::realm> realm;
+
+	/// NONCE
+	required<stun::nonce> nonce;
 };
 
 } // namespace turner

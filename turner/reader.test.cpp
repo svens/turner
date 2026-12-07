@@ -198,6 +198,10 @@ constexpr auto repeated_attribute = text_attribute<Protocol, 0x8082>;
 template <typename Protocol>
 constexpr auto other_attribute = text_attribute<Protocol, 0x8083>;
 
+template <typename Protocol, uint16_t Type>
+	requires (Type < 0x8000)
+constexpr auto comprehension_required_attribute = text_attribute<Protocol, Type>;
+
 struct sample
 {
 	std::string_view name;
@@ -929,6 +933,69 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 			const auto reader = finish();
 
 			CHECK(reader.template read<typename echo::success>());
+		}
+	}
+	SECTION("unknown")
+	{
+		constexpr auto first = comprehension_required_attribute<Protocol, 0x0080>;
+		constexpr auto second = comprehension_required_attribute<Protocol, 0x0081>;
+		constexpr auto third = comprehension_required_attribute<Protocol, 0x0082>;
+		auto buffer = buffer_of(TestType::without_attributes);
+		append<Protocol>(buffer, third.type, "c");
+		append<Protocol>(buffer, first.type, "a");
+		append<Protocol>(buffer, other_attribute<Protocol>.type, "d");
+		append<Protocol>(buffer, second.type, "b");
+		append<Protocol>(buffer, third.type, "c");
+		buffer.resize(buffer.size() + trailing_size, garbage);
+		const auto reader = parse<Protocol>(buffer);
+
+		struct first_content
+		{
+			turner::optional<comprehension_required_attribute<Protocol, 0x0080>> first{};
+		};
+
+		struct second_content
+		{
+			turner::required<comprehension_required_attribute<Protocol, 0x0081>> second;
+		};
+
+		struct ping: turner::method<Protocol, 0x001, ping>
+		{
+			struct request: turner::method<Protocol, 0x001, ping>::request_type
+			{
+			};
+		};
+
+		SECTION("one content")
+		{
+			const auto unknown = reader.template unknown<first_content>();
+			CHECK(unknown == turner::attribute_type_list{{third.type, second.type}});
+			CHECK(unknown == reader.unknown(turner::attributes<first>));
+		}
+
+		SECTION("two contents")
+		{
+			const auto unknown = reader.template unknown<first_content, second_content>();
+			CHECK(unknown == turner::attribute_type_list{{third.type}});
+			CHECK(unknown == reader.unknown(turner::attributes<first, second>));
+		}
+
+		SECTION("content without fields")
+		{
+			CHECK(reader.template unknown<typename ping::request>()
+				==
+				turner::attribute_type_list{{third.type, first.type, second.type}}
+			);
+		}
+
+		SECTION("all known")
+		{
+			struct third_content
+			{
+				turner::repeated<comprehension_required_attribute<Protocol, 0x0082>, 2> third{};
+			};
+
+			CHECK_FALSE(reader.template unknown<first_content, second_content, third_content>());
 		}
 	}
 	SECTION("response")

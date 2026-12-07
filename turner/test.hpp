@@ -12,6 +12,7 @@
 #include <turner/reader.hpp>
 #include <turner/value.hpp>
 #include <pal/net/ip/address_v4.hpp>
+#include <pal/net/ip/address_v6.hpp>
 #include <pal/net/ip/port_type.hpp>
 #include <pal/result.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -443,6 +444,16 @@ inline constexpr std::array<std::byte, 16> msturn_id = bytes("2112a442" "0102030
 inline constexpr auto test_ipv4 = pal::net::ip::make_address_v4(pal::net::ip::address_v4::bytes_type{192, 0, 2, 1});
 inline constexpr turner::transport_address peer_address{test_ipv4, pal::net::ip::port_type{32853}};
 inline constexpr turner::transport_address server_address{test_ipv4, pal::net::ip::port_type{3478}};
+
+inline constexpr turner::transport_address rfc5769_ipv6_address
+{
+	pal::net::ip::address_v6{
+		pal::net::ip::address_v6::bytes_type{
+			0x20, 0x01, 0x0d, 0xb8, 0x12, 0x34, 0x56, 0x78, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77
+		}
+	},
+	pal::net::ip::port_type{32853},
+};
 
 inline std::vector<std::byte> make_buffer (size_t size = 256)
 {

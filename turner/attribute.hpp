@@ -29,6 +29,7 @@ concept attribute_value = requires(
 	std::span<std::byte> out,
 	const typename T::native_type &native)
 {
+	requires std::is_trivially_copyable_v<typename T::native_type>;
 	{ T::min_size } -> std::convertible_to<size_t>;
 	{ T::max_size } -> std::convertible_to<size_t>;
 	requires T::min_size <= T::max_size;

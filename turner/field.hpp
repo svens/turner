@@ -45,6 +45,21 @@ class required;
 namespace __field
 {
 
+struct access
+{
+	template <typename Field>
+	[[nodiscard]] static constexpr Field empty () noexcept
+	{
+		return Field{};
+	}
+
+	template <typename Field>
+	static constexpr void set (Field &field, const typename Field::native_type &value) noexcept
+	{
+		std::construct_at(&field.storage_.value, value);
+	}
+};
+
 template <typename T>
 struct unwrap
 {
@@ -120,32 +135,32 @@ public:
 	template <typename U>
 		requires __field::converting_argument<U, required>
 	constexpr required (U &&value) noexcept
-		: value_{std::forward<U>(value)}
+		: storage_{native_type{std::forward<U>(value)}}
 	{
 	}
 
 	/// Construct with \a value
 	constexpr required (const native_type &value) noexcept
-		: value_{value}
+		: storage_{value}
 	{
 	}
 
 	/// Return value
 	[[nodiscard]] constexpr const native_type &operator* () const noexcept
 	{
-		return value_;
+		return storage_.value;
 	}
 
 	/// Return value, for member access
 	[[nodiscard]] constexpr const native_type *operator-> () const noexcept
 	{
-		return &value_;
+		return &storage_.value;
 	}
 
 	/// Return value
 	[[nodiscard]] constexpr operator const native_type & () const noexcept
 	{
-		return value_;
+		return storage_.value;
 	}
 
 	/// Not available: field is always present
@@ -155,19 +170,41 @@ public:
 	template <std::same_as<required> R, __field::comparable<required> U>
 	[[nodiscard]] friend constexpr bool operator== (const R &a, const U &b) noexcept
 	{
-		return a.value_ == b;
+		return a.storage_.value == b;
 	}
 
 	/// Return ordering of value of \a a and \a b
 	template <std::same_as<required> R, __field::orderable<required> U>
 	[[nodiscard]] friend constexpr auto operator<=> (const R &a, const U &b) noexcept
 	{
-		return a.value_ <=> b;
+		return a.storage_.value <=> b;
 	}
 
 private:
 
-	native_type value_;
+	union storage
+	{
+		char empty;
+		native_type value;
+
+		constexpr storage () noexcept
+			: empty{}
+		{
+		}
+
+		constexpr storage (const native_type &native) noexcept
+			: value{native}
+		{
+		}
+	};
+
+	storage storage_;
+
+	constexpr required () noexcept
+	{
+	}
+
+	friend struct __field::access;
 };
 
 /**
