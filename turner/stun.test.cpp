@@ -9,6 +9,7 @@
 #include <concepts>
 #include <cstddef>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -61,6 +62,7 @@ static_assert(startable<stun, stun::binding::failure>);
 static_assert(startable<stun, stun::binding::indication>);
 static_assert(appendable<stun, stun::credentials>);
 static_assert(appendable<stun, stun::challenge>);
+static_assert(appendable<stun, stun::error_details>);
 
 static_assert(startable<turner::turn, stun::binding::request>);
 static_assert(startable<turner::turn, stun::binding::success>);
@@ -68,6 +70,7 @@ static_assert(startable<turner::turn, stun::binding::failure>);
 static_assert(startable<turner::turn, stun::binding::indication>);
 static_assert(appendable<turner::turn, stun::credentials>);
 static_assert(appendable<turner::turn, stun::challenge>);
+static_assert(appendable<turner::turn, stun::error_details>);
 
 static_assert(stun::binding::request::type == 0x0001);
 static_assert(stun::binding::success::type == 0x0101);
@@ -127,9 +130,12 @@ TEST_CASE("stun")
 		REQUIRE(failure);
 		CHECK(failure->error_code == turner::protocol_errc::unauthorized);
 		CHECK(failure->error_code->reason == "Unauthorized");
-		CHECK_FALSE(failure->unknown_attributes);
-		CHECK_FALSE(failure->alternate_server);
-		CHECK_FALSE(failure->alternate_domain);
+
+		const auto details = parse<stun>(buffer).read<stun::error_details>();
+		REQUIRE(details);
+		CHECK_FALSE(details->unknown_attributes);
+		CHECK_FALSE(details->alternate_server);
+		CHECK_FALSE(details->alternate_domain);
 	}
 
 	SECTION("binding: write indication")
@@ -149,6 +155,33 @@ TEST_CASE("stun")
 			stun::binding::failure{.error_code = turner::protocol_errc::unauthorized}
 		}.finish();
 		CHECK(hex(message) == hex(turner_test::stun_message::binding_error));
+	}
+
+	SECTION("binding: failure with details round trip")
+	{
+		auto buffer = make_buffer();
+		const auto message = turner::message_writer<stun>{
+			buffer,
+			stun_id,
+			stun::binding::failure{.error_code = turner::protocol_errc::try_alternate}
+		}
+			.write(stun::error_details{
+				.unknown_attributes = turner::attribute_type_list{{0x0024}},
+				.alternate_server = turner_test::server_address,
+				.alternate_domain = "example.org",
+			}).finish();
+		REQUIRE(message);
+
+		std::vector<std::byte> copy;
+		const auto response = parse_as<stun>(*message, copy);
+		const auto failure = response.read<stun::binding::failure>();
+		REQUIRE(failure);
+		CHECK(failure->error_code == turner::protocol_errc::try_alternate);
+		const auto details = response.read<stun::error_details>();
+		REQUIRE(details);
+		CHECK(details->unknown_attributes == turner::attribute_type_list{{0x0024}});
+		CHECK(details->alternate_server == turner_test::server_address);
+		CHECK(details->alternate_domain == std::string_view{"example.org"});
 	}
 
 	SECTION("binding: success round trip")

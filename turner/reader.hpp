@@ -177,9 +177,7 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 		constexpr uint32_t required = ((__field::is_required<Field> ? uint32_t{1} << I : 0) | ...);
 		constexpr bool any_repeated = (__field::is_repeated<Field> || ...);
 
-		auto result = __message_content::make<Content, pal::result<Content>>(
-			__field::access::empty<Field>()...
-		);
+		auto result = __message_content::make<Content, pal::result<Content>, Field...>();
 		const auto error = __message_content::apply_members<sizeof...(Field)>(
 			*result,
 			[&attributes, message](Field &...field) noexcept

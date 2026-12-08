@@ -10,6 +10,7 @@
 #include <turner/reader.hpp>
 #include <turner/test.hpp>
 #include <pal/result.hpp>
+#include <catch2/benchmark/catch_optimizer.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <span>
@@ -52,5 +53,15 @@ turner::message_reader<Protocol> parse (std::vector<std::byte> &message)
 {
 	return Protocol::parse(message, message.size()).value();
 }
+
+template <typename... Content>
+struct contents
+{
+	template <typename Protocol>
+	static void read (const turner::message_reader<Protocol> &message) noexcept
+	{
+		(Catch::Benchmark::deoptimize_value(message.template read<Content>()), ...);
+	}
+};
 
 } // namespace turner_bench

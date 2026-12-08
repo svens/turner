@@ -342,6 +342,7 @@ struct stun
 	struct binding;
 	struct credentials;
 	struct challenge;
+	struct error_details;
 
 	/// Type of \ref fingerprint
 	class fingerprint_type
@@ -435,15 +436,6 @@ struct stun::binding: method<stun, 0x001, binding>
 	{
 		/// ERROR-CODE
 		required<stun::error_code> error_code;
-
-		/// UNKNOWN-ATTRIBUTES, with error code 420
-		optional<stun::unknown_attributes> unknown_attributes{};
-
-		/// ALTERNATE-SERVER, with error code 300
-		optional<stun::alternate_server> alternate_server{};
-
-		/// ALTERNATE-DOMAIN, with error code 300
-		optional<stun::alternate_domain> alternate_domain{};
 	};
 
 	/// Binding indication
@@ -475,6 +467,20 @@ struct stun::challenge
 
 	/// NONCE
 	required<stun::nonce> nonce;
+};
+
+/// Optional attributes of error response, by error code
+/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-6.3.4
+struct stun::error_details
+{
+	/// UNKNOWN-ATTRIBUTES, with error code 420
+	optional<stun::unknown_attributes> unknown_attributes{};
+
+	/// ALTERNATE-SERVER, with error code 300
+	optional<stun::alternate_server> alternate_server{};
+
+	/// ALTERNATE-DOMAIN, with error code 300
+	optional<stun::alternate_domain> alternate_domain{};
 };
 
 } // namespace turner

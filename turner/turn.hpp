@@ -8,6 +8,8 @@
 #include <turner/__wire.hpp>
 #include <turner/attribute.hpp>
 #include <turner/error.hpp>
+#include <turner/field.hpp>
+#include <turner/method.hpp>
 #include <turner/protocol_error.hpp>
 #include <turner/reader.hpp>
 #include <turner/session.hpp>
@@ -187,6 +189,13 @@ struct turn: stun
 	/// \see https://datatracker.ietf.org/doc/html/rfc8656#section-18.12
 	static constexpr auto address_error_code = attribute<turn, address_error_code_value, 0x8001>;
 
+	struct allocate;
+	struct refresh;
+	struct send_indication;
+	struct data_indication;
+	struct create_permission;
+	struct channel_bind;
+
 	/// \copydoc stun::parse
 	[[nodiscard]] static pal::result<message_reader<turn>> parse (
 		std::span<std::byte> buffer,
@@ -287,6 +296,179 @@ struct turn: stun
 		const transport_address &peer,
 		std::span<const std::byte> payload
 	) noexcept;
+};
+
+/**
+ * Allocate
+ * \see https://datatracker.ietf.org/doc/html/rfc8656#section-7
+ */
+struct turn::allocate: method<turn, 0x003, allocate>
+{
+	/// Allocate request
+	struct request: request_type
+	{
+		/// REQUESTED-TRANSPORT
+		required<turn::requested_transport> requested_transport;
+
+		/// DONT-FRAGMENT
+		flag<turn::dont_fragment> dont_fragment{};
+
+		/// LIFETIME
+		optional<turn::lifetime> lifetime{};
+
+		/// REQUESTED-ADDRESS-FAMILY
+		optional<turn::requested_address_family> requested_address_family{};
+
+		/// ADDITIONAL-ADDRESS-FAMILY
+		optional<turn::additional_address_family> additional_address_family{};
+	};
+
+	/// Allocate success response
+	struct success: success_type
+	{
+		/// XOR-RELAYED-ADDRESS, one per allocated address family
+		repeated<turn::xor_relayed_address, 2> xor_relayed_address{};
+
+		/// LIFETIME
+		required<turn::lifetime> lifetime;
+
+		/// XOR-MAPPED-ADDRESS
+		required<turn::xor_mapped_address> xor_mapped_address;
+
+		/// ADDRESS-ERROR-CODE, if allocation of one address family failed
+		optional<turn::address_error_code> address_error_code{};
+	};
+
+	/// Allocate error response
+	struct failure: failure_type
+	{
+		/// ERROR-CODE
+		required<turn::error_code> error_code;
+	};
+};
+
+/**
+ * Refresh
+ * \see https://datatracker.ietf.org/doc/html/rfc8656#section-8
+ */
+struct turn::refresh: method<turn, 0x004, refresh>
+{
+	/// Refresh request
+	struct request: request_type
+	{
+		/// LIFETIME
+		optional<turn::lifetime> lifetime{};
+
+		/// REQUESTED-ADDRESS-FAMILY
+		optional<turn::requested_address_family> requested_address_family{};
+	};
+
+	/// Refresh success response
+	struct success: success_type
+	{
+		/// LIFETIME
+		required<turn::lifetime> lifetime;
+	};
+
+	/// Refresh error response
+	struct failure: failure_type
+	{
+		/// ERROR-CODE
+		required<turn::error_code> error_code;
+	};
+};
+
+/**
+ * Send
+ * \see https://datatracker.ietf.org/doc/html/rfc8656#section-11.1
+ */
+struct turn::send_indication: method<turn, 0x006, send_indication>
+{
+	/// Send indication
+	struct indication: indication_type
+	{
+		/// XOR-PEER-ADDRESS
+		required<turn::xor_peer_address> xor_peer_address;
+
+		/// DATA
+		required<turn::data> data;
+
+		/// DONT-FRAGMENT
+		flag<turn::dont_fragment> dont_fragment{};
+	};
+};
+
+/**
+ * Data. ICMP Data indication (no DATA attribute) is not supported.
+ * \see https://datatracker.ietf.org/doc/html/rfc8656#section-11.3
+ */
+struct turn::data_indication: method<turn, 0x007, data_indication>
+{
+	/// Data indication
+	struct indication: indication_type
+	{
+		/// XOR-PEER-ADDRESS
+		required<turn::xor_peer_address> xor_peer_address;
+
+		/// DATA
+		required<turn::data> data;
+	};
+};
+
+/**
+ * CreatePermission
+ * \see https://datatracker.ietf.org/doc/html/rfc8656#section-10
+ */
+struct turn::create_permission: method<turn, 0x008, create_permission>
+{
+	/// CreatePermission request
+	struct request: request_type
+	{
+		/// First XOR-PEER-ADDRESS. Request may carry more: read all with
+		/// message_reader::read_each(turn::xor_peer_address), write more with message_writer::write().
+		required<turn::xor_peer_address> xor_peer_address;
+	};
+
+	/// CreatePermission success response
+	struct success: success_type
+	{
+	};
+
+	/// CreatePermission error response
+	struct failure: failure_type
+	{
+		/// ERROR-CODE
+		required<turn::error_code> error_code;
+	};
+};
+
+/**
+ * ChannelBind
+ * \see https://datatracker.ietf.org/doc/html/rfc8656#section-12
+ */
+struct turn::channel_bind: method<turn, 0x009, channel_bind>
+{
+	/// ChannelBind request
+	struct request: request_type
+	{
+		/// CHANNEL-NUMBER
+		required<turn::channel_number> channel_number;
+
+		/// XOR-PEER-ADDRESS
+		required<turn::xor_peer_address> xor_peer_address;
+	};
+
+	/// ChannelBind success response
+	struct success: success_type
+	{
+	};
+
+	/// ChannelBind error response
+	struct failure: failure_type
+	{
+		/// ERROR-CODE
+		required<turn::error_code> error_code;
+	};
 };
 
 } // namespace turner

@@ -10,6 +10,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <type_traits>
 #include <utility>
 
@@ -385,17 +386,20 @@ template <typename Content, typename Protocol>
 concept usable = usable_fields<Protocol>(fields<Content>{})
 	&& ((!has_method_message<Content>) || usable_with<base_of<Content>, Protocol>);
 
-template <typename Content, typename Result, typename... Value>
-constexpr Result make (Value &&...values) noexcept
+template <typename Content, typename Result, typename... Field>
+constexpr Result make () noexcept
 {
-	if constexpr (has_method_message<Content>)
+	return std::expected<void, typename Result::error_type>{}.transform([]() noexcept
 	{
-		return Result{std::in_place, base_of<Content>{}, std::forward<Value>(values)...};
-	}
-	else
-	{
-		return Result{std::in_place, std::forward<Value>(values)...};
-	}
+		if constexpr (has_method_message<Content>)
+		{
+			return Content{base_of<Content>{}, __field::access::empty<Field>()...};
+		}
+		else
+		{
+			return Content{__field::access::empty<Field>()...};
+		}
+	});
 }
 
 } // namespace __message_content

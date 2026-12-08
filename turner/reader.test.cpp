@@ -775,12 +775,14 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 
 		struct echo: turner::method<Protocol, 0x001, echo>
 		{
-			struct request: turner::method<Protocol, 0x001, echo>::request_type
+			using base = turner::method<Protocol, 0x001, echo>;
+
+			struct request: base::request_type
 			{
 				turner::required<required_attribute<Protocol>> required_text;
 			};
 
-			struct success: turner::method<Protocol, 0x001, echo>::success_type
+			struct success: base::success_type
 			{
 			};
 		};
@@ -975,7 +977,9 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 
 		struct ping: turner::method<Protocol, 0x001, ping>
 		{
-			struct request: turner::method<Protocol, 0x001, ping>::request_type
+			using base = turner::method<Protocol, 0x001, ping>;
+
+			struct request: base::request_type
 			{
 			};
 		};
@@ -1026,12 +1030,14 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 
 		struct echo: turner::method<Protocol, 0x001, echo>
 		{
-			struct success: turner::method<Protocol, 0x001, echo>::success_type
+			using base = turner::method<Protocol, 0x001, echo>;
+
+			struct success: base::success_type
 			{
 				turner::required<required_attribute<Protocol>> required_text;
 			};
 
-			struct failure: turner::method<Protocol, 0x001, echo>::failure_type
+			struct failure: base::failure_type
 			{
 				turner::required<required_attribute<Protocol>> required_text;
 			};
@@ -1044,7 +1050,9 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 
 		struct ping: turner::method<Protocol, 0x002, ping>
 		{
-			struct success: turner::method<Protocol, 0x002, ping>::success_type
+			using base = turner::method<Protocol, 0x002, ping>;
+
+			struct success: base::success_type
 			{
 			};
 		};

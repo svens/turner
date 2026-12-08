@@ -402,6 +402,14 @@ private:
 	{
 		char none{};
 		std::array<native_type, N> values;
+
+		constexpr storage () noexcept = default;
+
+		template <typename U, size_t... I>
+		constexpr storage (const U &value, std::index_sequence<I...>) noexcept
+			: values{native_type{((void)I, value)}...}
+		{
+		}
 	};
 
 	storage storage_{};
@@ -412,19 +420,13 @@ private:
 	{
 		if (size_ == 0)
 		{
-			fill(native_type{std::forward<U>(value)}, std::make_index_sequence<N>{});
+			std::construct_at(&storage_, value, std::make_index_sequence<N>{});
 		}
 		else
 		{
-			std::construct_at(&storage_.values[size_], native_type{std::forward<U>(value)});
+			std::construct_at(&storage_.values[size_], std::forward<U>(value));
 		}
 		++size_;
-	}
-
-	template <size_t... I>
-	constexpr void fill (const native_type &value, std::index_sequence<I...>) noexcept
-	{
-		std::construct_at(&storage_.values, std::array<native_type, N>{((void)I, value)...});
 	}
 };
 

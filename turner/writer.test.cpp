@@ -341,7 +341,9 @@ TEMPLATE_TEST_CASE("writer", "", stun, turn, msturn)
 	{
 		struct echo: turner::method<Protocol, 0x001, echo>
 		{
-			struct request: turner::method<Protocol, 0x001, echo>::request_type
+			using base = turner::method<Protocol, 0x001, echo>;
+
+			struct request: base::request_type
 			{
 				turner::required<TestType::attribute> text;
 			};

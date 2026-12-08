@@ -10,6 +10,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 #include <algorithm>
+#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <span>
@@ -21,6 +22,7 @@
 namespace
 {
 
+using namespace std::chrono_literals;
 using turner::session_content;
 using turner::stun;
 using turner::transport;
@@ -32,6 +34,7 @@ using turner_test::failed;
 using turner_test::filler;
 using turner_test::hex;
 using turner_test::make_buffer;
+using turner_test::parse;
 using turner_test::parse_as;
 using turner_test::peer_address;
 using turner_test::place_payload;
@@ -48,6 +51,51 @@ static_assert(noexcept(turn::peek({})));
 static_assert(noexcept(turn::parse_channel_data({}, 0, transport::datagram)));
 static_assert(noexcept(turn::make_channel_data({}, 0, {})));
 static_assert(noexcept(turn::make_data_indication({}, stun_id, peer_address, {})));
+
+template <typename Protocol, typename Content>
+concept startable = turner::message_content<Content>
+	&& requires(const turner::message_reader<Protocol> &message)
+	{
+		message.template read<Content>();
+	}
+	&& std::constructible_from<
+		turner::message_writer<Protocol>,
+		std::span<std::byte>,
+		const typename Protocol::transaction_id &,
+		const Content &
+	>;
+
+static_assert(startable<turn, turn::allocate::request>);
+static_assert(startable<turn, turn::allocate::success>);
+static_assert(startable<turn, turn::allocate::failure>);
+static_assert(startable<turn, turn::refresh::request>);
+static_assert(startable<turn, turn::refresh::success>);
+static_assert(startable<turn, turn::refresh::failure>);
+static_assert(startable<turn, turn::send_indication::indication>);
+static_assert(startable<turn, turn::data_indication::indication>);
+static_assert(startable<turn, turn::create_permission::request>);
+static_assert(startable<turn, turn::create_permission::success>);
+static_assert(startable<turn, turn::create_permission::failure>);
+static_assert(startable<turn, turn::channel_bind::request>);
+static_assert(startable<turn, turn::channel_bind::success>);
+static_assert(startable<turn, turn::channel_bind::failure>);
+static_assert(!startable<stun, turn::allocate::request>);
+static_assert(!startable<stun, turn::data_indication::indication>);
+
+static_assert(turn::allocate::request::type == 0x0003);
+static_assert(turn::allocate::success::type == 0x0103);
+static_assert(turn::allocate::failure::type == 0x0113);
+static_assert(turn::refresh::request::type == 0x0004);
+static_assert(turn::refresh::success::type == 0x0104);
+static_assert(turn::refresh::failure::type == 0x0114);
+static_assert(turn::send_indication::indication::type == 0x0016);
+static_assert(turn::data_indication::indication::type == 0x0017);
+static_assert(turn::create_permission::request::type == 0x0008);
+static_assert(turn::create_permission::success::type == 0x0108);
+static_assert(turn::create_permission::failure::type == 0x0118);
+static_assert(turn::channel_bind::request::type == 0x0009);
+static_assert(turn::channel_bind::success::type == 0x0109);
+static_assert(turn::channel_bind::failure::type == 0x0119);
 
 constexpr turner::transport_address ipv6_peer_address
 {
@@ -331,6 +379,332 @@ TEST_CASE("turn")
 		const auto message = turn::parse_channel_data(channel_frame, channel_frame.size(), transport::stream);
 		REQUIRE(message);
 		CHECK(message->payload().size() == turn::max_payload);
+	}
+
+	SECTION("allocate: read request")
+	{
+		auto plain_buffer = buffer_of(turner_test::turn_message::allocate_request);
+		const auto plain = parse<turn>(plain_buffer).read<turn::allocate::request>();
+		REQUIRE(plain);
+		CHECK(plain->requested_transport == turner::transport_protocol::udp);
+		CHECK_FALSE(plain->dont_fragment);
+		CHECK_FALSE(plain->lifetime);
+
+		auto flag_buffer = buffer_of(turner_test::turn_message::allocate_request_dont_fragment);
+		const auto flagged = parse<turn>(flag_buffer).read<turn::allocate::request>();
+		REQUIRE(flagged);
+		CHECK(flagged->dont_fragment);
+	}
+
+	SECTION("allocate: read and write success")
+	{
+		auto buffer = buffer_of(turner_test::turn_message::allocate_success);
+		const auto success = parse<turn>(buffer).read<turn::allocate::success>();
+		REQUIRE(success);
+		REQUIRE(success->xor_relayed_address.size() == 1);
+		CHECK(success->xor_relayed_address[0] == peer_address);
+		CHECK(success->lifetime == 600s);
+		CHECK(success->xor_mapped_address == peer_address);
+		CHECK_FALSE(success->address_error_code);
+
+		auto written = make_buffer();
+		const auto message = turner::message_writer<turn>{
+			written,
+			stun_id,
+			turn::allocate::success{
+				.xor_relayed_address = {peer_address},
+				.lifetime = 600s,
+				.xor_mapped_address = peer_address,
+			}
+		}.finish();
+		CHECK(hex(message) == hex(turner_test::turn_message::allocate_success));
+	}
+
+	SECTION("allocate: round trip with all fields")
+	{
+		auto request_buffer = make_buffer();
+		const auto request_message = turner::message_writer<turn>{
+			request_buffer,
+			stun_id,
+			turn::allocate::request{
+				.requested_transport = turner::transport_protocol::udp,
+				.dont_fragment = true,
+				.lifetime = 300s,
+				.requested_address_family = turner::address_family::v4,
+				.additional_address_family = turner::address_family::v6,
+			}
+		}.finish();
+		REQUIRE(request_message);
+
+		std::vector<std::byte> request_copy;
+		const auto request = parse_as<turn>(*request_message, request_copy).read<turn::allocate::request>();
+		REQUIRE(request);
+		CHECK(request->dont_fragment);
+		REQUIRE(request->lifetime);
+		CHECK(*request->lifetime == 300s);
+		REQUIRE(request->requested_address_family);
+		CHECK(*request->requested_address_family == turner::address_family::v4);
+		REQUIRE(request->additional_address_family);
+		CHECK(*request->additional_address_family == turner::address_family::v6);
+
+		auto success_buffer = make_buffer();
+		const auto success_message = turner::message_writer<turn>{
+			success_buffer,
+			stun_id,
+			turn::allocate::success{
+				.xor_relayed_address = {peer_address, turner_test::rfc5769_ipv6_address},
+				.lifetime = 600s,
+				.xor_mapped_address = peer_address,
+				.address_error_code = turn::address_error{
+					.family = turner::address_family::v6,
+					.error = turner::protocol_errc::insufficient_capacity,
+				},
+			}
+		}.finish();
+		REQUIRE(success_message);
+
+		std::vector<std::byte> success_copy;
+		const auto success = parse_as<turn>(*success_message, success_copy).read<turn::allocate::success>();
+		REQUIRE(success);
+		REQUIRE(success->xor_relayed_address.size() == 2);
+		CHECK(success->xor_relayed_address[0] == peer_address);
+		CHECK(success->xor_relayed_address[1] == turner_test::rfc5769_ipv6_address);
+		REQUIRE(success->address_error_code);
+		CHECK(success->address_error_code->family == turner::address_family::v6);
+		CHECK(success->address_error_code->error == turner::protocol_errc::insufficient_capacity);
+	}
+
+	SECTION("allocate: read challenge")
+	{
+		auto buffer = buffer_of(turner_test::turn_message::allocate_error);
+		const auto response = parse<turn>(buffer);
+		const auto failure = response.read<turn::allocate::failure>();
+		REQUIRE(failure);
+		CHECK(failure->error_code == turner::protocol_errc::unauthorized);
+		const auto challenge = response.read<stun::challenge>();
+		REQUIRE(challenge);
+		CHECK(challenge->realm == "example.org");
+		CHECK(challenge->nonce == "nonce");
+	}
+
+	SECTION("allocate: unknown")
+	{
+		auto buffer = make_buffer();
+		REQUIRE(
+			turner::message_writer<turn>{
+				buffer,
+				stun_id,
+				turn::allocate::request{.requested_transport = turner::transport_protocol::udp}
+			}
+				.write(stun::credentials{.username = "user"})
+				.finish()
+		);
+		auto copy = buffer;
+		const auto known = parse<turn>(copy).unknown<turn::allocate::request, stun::credentials>();
+		CHECK_FALSE(known);
+
+		auto with_even_port = buffer_of(turner_test::turn_message::allocate_request);
+		turner_test::append<turn>(with_even_port, 0x0018, "\x80");
+		CHECK(parse<turn>(with_even_port).unknown<turn::allocate::request, stun::credentials>()
+			==
+			turner::attribute_type_list{{0x0018}}
+		);
+	}
+
+	SECTION("refresh")
+	{
+		auto buffer = buffer_of(turner_test::turn_message::refresh_request);
+		const auto request = parse<turn>(buffer).read<turn::refresh::request>();
+		REQUIRE(request);
+		REQUIRE(request->lifetime);
+		CHECK(*request->lifetime == 0s);
+
+		auto written = make_buffer();
+		const auto request_message = turner::message_writer<turn>{
+			written,
+			stun_id,
+			turn::refresh::request{.lifetime = 0s}
+		}.finish();
+		CHECK(hex(request_message) == hex(turner_test::turn_message::refresh_request));
+
+		const auto family_message = turner::message_writer<turn>{
+			written,
+			stun_id,
+			turn::refresh::request{.requested_address_family = turner::address_family::v6}
+		}.finish();
+		REQUIRE(family_message);
+		std::vector<std::byte> family_copy;
+		const auto family = parse_as<turn>(*family_message, family_copy).read<turn::refresh::request>();
+		REQUIRE(family);
+		CHECK_FALSE(family->lifetime);
+		REQUIRE(family->requested_address_family);
+		CHECK(*family->requested_address_family == turner::address_family::v6);
+
+		const auto failure = turner::message_writer<turn>{
+			written,
+			stun_id,
+			turn::refresh::failure{.error_code = turner::protocol_errc::unauthorized}
+		}.finish();
+		CHECK(hex(failure) == hex(turner_test::turn_message::refresh_error));
+
+		const auto success = turner::message_writer<turn>{
+			written,
+			stun_id,
+			turn::refresh::success{.lifetime = 600s}
+		}.finish();
+		REQUIRE(success);
+		std::vector<std::byte> copy;
+		const auto read = parse_as<turn>(*success, copy).read<turn::refresh::success>();
+		REQUIRE(read);
+		CHECK(read->lifetime == 600s);
+	}
+
+	SECTION("send and data indications")
+	{
+		auto send_buffer = buffer_of(turner_test::turn_message::send_indication);
+		const auto send = parse<turn>(send_buffer).read<turn::send_indication::indication>();
+		REQUIRE(send);
+		CHECK(send->xor_peer_address == peer_address);
+		CHECK(std::ranges::equal(*send->data, as_bytes("hello")));
+		CHECK_FALSE(send->dont_fragment);
+
+		auto data_buffer = buffer_of(turner_test::turn_message::data_indication);
+		const auto data = parse<turn>(data_buffer).read<turn::data_indication::indication>();
+		REQUIRE(data);
+		CHECK(data->xor_peer_address == peer_address);
+		CHECK(std::ranges::equal(*data->data, as_bytes("hello")));
+
+		auto written = make_buffer();
+		CHECK(hex(turner::message_writer<turn>{
+			written,
+			stun_id,
+			turn::send_indication::indication{.xor_peer_address = peer_address, .data = as_bytes("hello")}
+		}.finish()) == hex(turner_test::turn_message::send_indication));
+		CHECK(hex(turner::message_writer<turn>{
+			written,
+			stun_id,
+			turn::data_indication::indication{.xor_peer_address = peer_address, .data = as_bytes("hello")}
+		}.finish()) == hex(turner_test::turn_message::data_indication));
+
+		const auto fragment_message = turner::message_writer<turn>{
+			written,
+			stun_id,
+			turn::send_indication::indication{
+				.xor_peer_address = peer_address,
+				.data = as_bytes("hello"),
+				.dont_fragment = true,
+			}
+		}.finish();
+		REQUIRE(fragment_message);
+		std::vector<std::byte> fragment_copy;
+		const auto fragment = parse_as<turn>(*fragment_message, fragment_copy)
+			.read<turn::send_indication::indication>();
+		REQUIRE(fragment);
+		CHECK(fragment->dont_fragment);
+	}
+
+	SECTION("data indication: ICMP")
+	{
+		auto buffer = make_buffer();
+		const auto message = turner::message_writer<turn>{
+			buffer,
+			stun_id,
+			turn::data_indication::indication::type
+		}
+			.write(turn::xor_peer_address, peer_address)
+			.finish();
+		REQUIRE(message);
+
+		std::vector<std::byte> copy;
+		CHECK(parse_as<turn>(*message, copy).read<turn::data_indication::indication>()
+			==
+			failed(turner::errc::attribute_not_found)
+		);
+	}
+
+	SECTION("create_permission")
+	{
+		auto buffer = buffer_of(turner_test::turn_message::create_permission_request);
+		const auto request = parse<turn>(buffer).read<turn::create_permission::request>();
+		REQUIRE(request);
+		CHECK(request->xor_peer_address == peer_address);
+
+		auto written = make_buffer();
+		CHECK(hex(turner::message_writer<turn>{
+			written,
+			stun_id,
+			turn::create_permission::request{.xor_peer_address = peer_address}
+		}.finish()) == hex(turner_test::turn_message::create_permission_request));
+		CHECK(hex(turner::message_writer<turn>{written, stun_id, turn::create_permission::success{}}.finish())
+			==
+			hex(turner_test::turn_message::create_permission_success)
+		);
+
+		auto error_buffer = buffer_of(turner_test::turn_message::create_permission_error);
+		const auto failure = parse<turn>(error_buffer).read<turn::create_permission::failure>();
+		REQUIRE(failure);
+		CHECK(failure->error_code == turner::protocol_errc::unauthorized);
+	}
+
+	SECTION("create_permission: several peers")
+	{
+		auto buffer = make_buffer();
+		const auto message = turner::message_writer<turn>{
+			buffer,
+			stun_id,
+			turn::create_permission::request{.xor_peer_address = peer_address}
+		}
+			.write(turn::xor_peer_address, ipv6_peer_address)
+			.finish();
+		REQUIRE(message);
+
+		std::vector<std::byte> copy;
+		const auto reader = parse_as<turn>(*message, copy);
+		const auto request = reader.read<turn::create_permission::request>();
+		REQUIRE(request);
+		CHECK(request->xor_peer_address == peer_address);
+		const auto peers = reader.read_each(turn::xor_peer_address);
+		CHECK(std::ranges::distance(peers) == 2);
+	}
+
+	SECTION("create_permission: no peer")
+	{
+		auto buffer = make_buffer();
+		const auto message = turner::message_writer<turn>{
+			buffer,
+			stun_id,
+			turn::create_permission::request::type
+		}.finish();
+		REQUIRE(message);
+
+		std::vector<std::byte> copy;
+		CHECK(parse_as<turn>(*message, copy).read<turn::create_permission::request>()
+			==
+			failed(turner::errc::attribute_not_found)
+		);
+	}
+
+	SECTION("channel_bind")
+	{
+		auto buffer = buffer_of(turner_test::turn_message::channel_bind_request);
+		const auto request = parse<turn>(buffer).read<turn::channel_bind::request>();
+		REQUIRE(request);
+		CHECK(request->channel_number == 0x4000);
+		CHECK(request->xor_peer_address == peer_address);
+
+		auto written = make_buffer();
+		CHECK(hex(turner::message_writer<turn>{
+			written,
+			stun_id,
+			turn::channel_bind::request{
+				.channel_number = uint16_t{0x4000},
+				.xor_peer_address = peer_address,
+			}
+		}.finish()) == hex(turner_test::turn_message::channel_bind_request));
+		CHECK(hex(turner::message_writer<turn>{written, stun_id, turn::channel_bind::success{}}.finish())
+			==
+			hex(turner_test::turn_message::channel_bind_success)
+		);
 	}
 }
 
