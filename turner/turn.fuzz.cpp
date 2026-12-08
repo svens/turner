@@ -73,6 +73,38 @@ void read_turn_message (const turner::message_reader<turn> &parsed, std::span<co
 		turn::additional_address_family,
 		turn::address_error_code
 	>(parsed, message);
+	turner_fuzz::check_contents<
+		stun::binding::request,
+		stun::binding::success,
+		stun::binding::failure,
+		stun::binding::indication,
+		stun::credentials,
+		stun::challenge,
+		stun::error_details,
+		turn::allocate::request,
+		turn::allocate::success,
+		turn::allocate::failure,
+		turn::refresh::request,
+		turn::refresh::success,
+		turn::refresh::failure,
+		turn::send_indication::indication,
+		turn::data_indication::indication,
+		turn::create_permission::request,
+		turn::create_permission::success,
+		turn::create_permission::failure,
+		turn::channel_bind::request,
+		turn::channel_bind::success,
+		turn::channel_bind::failure
+	>(parsed, message);
+	turner_fuzz::check_unknown<turn::allocate::request, stun::credentials>(parsed);
+	turner_fuzz::check_unknown<turn::allocate::success>(parsed);
+	turner_fuzz::check_unknown<turn::allocate::failure, stun::challenge, stun::error_details>(parsed);
+	turner_fuzz::check_unknown<turn::create_permission::request, stun::credentials>(parsed);
+	turner_fuzz::check_unknown<turn::refresh::request, stun::credentials>(parsed);
+	turner_fuzz::check_unknown<turn::channel_bind::request, stun::credentials>(parsed);
+	turner_fuzz::check_unknown<turn::send_indication::indication>(parsed);
+	turner_fuzz::check_unknown<turn::data_indication::indication>(parsed);
+	turner_fuzz::check_unknown<turn::channel_bind::success>(parsed);
 	turner_fuzz::check_integrity(parsed, keys().sha1, keys().sha256);
 }
 

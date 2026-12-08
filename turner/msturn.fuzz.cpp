@@ -14,6 +14,40 @@
 #include <tuple>
 #include <system_error>
 
+template <>
+struct turner_fuzz::rewritten<turner::msturn::error_code_value>
+{
+	template <typename T>
+	static bool same (const T &original, const T &written)
+	{
+		if (original.code != written.code || !written.reason.starts_with(original.reason))
+		{
+			return false;
+		}
+		const auto padding = written.reason.substr(original.reason.size());
+		return padding.size() <= 3
+			&& written.reason.size() % 4 == 0
+			&& std::ranges::all_of(padding, [](char c) { return c == ' '; });
+	}
+};
+
+template <>
+struct turner_fuzz::rewritten<turner::msturn::unknown_attributes_value>
+{
+	template <typename T>
+	static bool same (const T &original, const T &written)
+	{
+		const std::span a{original.begin(), original.end()};
+		const std::span b{written.begin(), written.end()};
+		if (b.size() < a.size() || !std::ranges::equal(a, b.first(a.size())))
+		{
+			return false;
+		}
+		return b.size() % 2 == 0
+			&& (b.size() == a.size() || (b.size() == a.size() + 1 && b.back() == a.back()));
+	}
+};
+
 namespace
 {
 
@@ -81,6 +115,32 @@ void read_msturn_message (const turner::message_reader<msturn> &parsed, std::spa
 		msturn::ms_alternate_mapped_address,
 		msturn::multiplexed_session_id
 	>(parsed, message);
+	turner_fuzz::check_contents<
+		msturn::allocate::request,
+		msturn::allocate::success,
+		msturn::allocate::failure,
+		msturn::send_request::request,
+		msturn::data_indication::indication,
+		msturn::set_active_destination::request,
+		msturn::set_active_destination::success,
+		msturn::set_active_destination::failure,
+		msturn::credentials,
+		msturn::challenge,
+		msturn::error_details,
+		msturn::diagnostics
+	>(parsed, message);
+	turner_fuzz::check_unknown<msturn::allocate::request, msturn::credentials, msturn::diagnostics>(parsed);
+	turner_fuzz::check_unknown<msturn::allocate::success, msturn::diagnostics>(parsed);
+	turner_fuzz::check_unknown<
+		msturn::allocate::failure,
+		msturn::challenge,
+		msturn::error_details,
+		msturn::diagnostics
+	>(parsed);
+	turner_fuzz::check_unknown<msturn::send_request::request, msturn::credentials>(parsed);
+	turner_fuzz::check_unknown<msturn::set_active_destination::request, msturn::credentials>(parsed);
+	turner_fuzz::check_unknown<msturn::data_indication::indication>(parsed);
+	turner_fuzz::check_unknown<msturn::set_active_destination::success>(parsed);
 	turner_fuzz::check_integrity(parsed, keys().sha1, keys().sha256, keys().sha256_long_nonce);
 }
 
