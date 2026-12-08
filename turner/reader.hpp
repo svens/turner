@@ -110,7 +110,7 @@ template <size_t Index, typename Field>
 	uint32_t &found,
 	const wire_attribute &attribute,
 	std::span<const std::byte> message,
-	std::error_code &error) noexcept
+	pal::result<void> &status) noexcept
 {
 	if (attribute.type != Field::attribute.type)
 	{
@@ -128,13 +128,13 @@ template <size_t Index, typename Field>
 	const auto value = read_value<typename decltype(Field::attribute)::value_type>(message, attribute.value);
 	if (!value)
 	{
-		error = value.error();
+		status = pal::unexpected{value.error()};
 	}
 	else if constexpr (__field::is_repeated<Field>)
 	{
 		if (field.size() == Field::capacity)
 		{
-			error = make_error_code(errc::too_many_attributes);
+			status = pal::unexpected{make_error_code(errc::too_many_attributes)};
 		}
 		else
 		{
@@ -178,12 +178,12 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 		constexpr bool any_repeated = (__field::is_repeated<Field> || ...);
 
 		auto result = __message_content::make<Content, pal::result<Content>, Field...>();
-		const auto error = __message_content::apply_members<sizeof...(Field)>(
+		const auto status = __message_content::apply_members<sizeof...(Field)>(
 			*result,
 			[&attributes, message](Field &...field) noexcept
 			{
 				uint32_t found = 0;
-				std::error_code error{};
+				pal::result<void> status{};
 				for (const auto attribute: attributes)
 				{
 					if constexpr (!any_repeated)
@@ -193,22 +193,22 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 							break;
 						}
 					}
-					static_cast<void>((read_field<I>(field, found, attribute, message, error) || ...));
-					if (error && error != errc::too_many_attributes)
+					static_cast<void>((read_field<I>(field, found, attribute, message, status) || ...));
+					if (!status && status.error() != errc::too_many_attributes)
 					{
-						return error;
+						return status;
 					}
 				}
-				if (!error && (found & required) != required)
+				if (status && (found & required) != required)
 				{
-					error = make_error_code(errc::attribute_not_found);
+					status = pal::unexpected{make_error_code(errc::attribute_not_found)};
 				}
-				return error;
+				return status;
 			}
 		);
-		if (error)
+		if (!status)
 		{
-			result = pal::unexpected{error};
+			result = pal::unexpected{status.error()};
 		}
 		return result;
 	}

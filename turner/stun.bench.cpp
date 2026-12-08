@@ -1,38 +1,38 @@
 // Benchmark results
 //
 // benchmark                                               Linux/GCC   macOS/clang   Windows/MSVC
-// binding_request/parse                                      5.1 ns        5.8 ns         9.5 ns
-// binding_request/write                                      2.6 ns        1.7 ns         6.6 ns
-// binding_request/respond                                   11.0 ns       15.8 ns        35.7 ns
-// binding_request_fingerprint/parse                         19.6 ns       16.0 ns        24.9 ns
-// binding_request_fingerprint/write                         12.1 ns       10.5 ns        33.2 ns
-// binding_request_fingerprint/respond                       38.2 ns       39.2 ns        77.3 ns
-// authenticated_binding_request<sha1>/parse                 12.7 ns       12.4 ns        13.8 ns
-// authenticated_binding_request<sha1>/read                  19.4 ns       18.9 ns        27.3 ns
-// authenticated_binding_request<sha1>/read content          16.7 ns       18.7 ns        24.1 ns
-// authenticated_binding_request<sha1>/verify               259.0 ns      253.9 ns       299.0 ns
-// authenticated_binding_request<sha1>/write                227.5 ns      237.2 ns       279.9 ns
-// authenticated_binding_request<sha1>/respond              250.3 ns      251.1 ns       318.8 ns
-// authenticated_binding_request<sha256>/parse               12.5 ns       13.0 ns        14.0 ns
-// authenticated_binding_request<sha256>/read                20.1 ns       18.3 ns        28.1 ns
-// authenticated_binding_request<sha256>/read content        18.8 ns       19.1 ns        24.6 ns
-// authenticated_binding_request<sha256>/verify             451.8 ns      426.5 ns       449.7 ns
-// authenticated_binding_request<sha256>/write              372.1 ns      391.8 ns       391.8 ns
-// authenticated_binding_request<sha256>/respond            422.9 ns      404.3 ns       428.9 ns
-// binding_success<peer_address>/parse                       39.2 ns       40.4 ns        47.8 ns
-// binding_success<peer_address>/read                        58.3 ns       48.5 ns        70.0 ns
-// binding_success<peer_address>/read content                53.8 ns       54.2 ns        68.3 ns
-// binding_success<peer_address>/verify                     273.8 ns      260.1 ns       310.9 ns
-// binding_success<peer_address>/write                      266.9 ns      260.4 ns       339.1 ns
-// binding_success<rfc5769_ipv6_address>/parse               46.3 ns       49.3 ns        62.5 ns
-// binding_success<rfc5769_ipv6_address>/read                58.0 ns       61.3 ns        88.0 ns
-// binding_success<rfc5769_ipv6_address>/read content        52.5 ns       64.8 ns        85.2 ns
-// binding_success<rfc5769_ipv6_address>/verify             340.6 ns      333.5 ns       405.2 ns
-// binding_success<rfc5769_ipv6_address>/write              364.9 ns      355.2 ns       473.4 ns
-// binding_failure/parse                                     14.8 ns       10.6 ns        14.2 ns
-// binding_failure/read                                      33.6 ns       31.2 ns        44.5 ns
-// binding_failure/read content                              29.0 ns       32.9 ns        41.5 ns
-// binding_failure/write                                     11.8 ns       11.6 ns        36.5 ns
+// binding_request/parse                                      5.3 ns        5.8 ns        10.0 ns
+// binding_request/write                                      2.8 ns        1.7 ns         6.8 ns
+// binding_request/respond                                   11.4 ns       15.6 ns        35.4 ns
+// binding_request_fingerprint/parse                         19.9 ns       16.6 ns        26.0 ns
+// binding_request_fingerprint/write                         12.9 ns       11.9 ns        33.8 ns
+// binding_request_fingerprint/respond                       38.8 ns       38.8 ns        80.2 ns
+// authenticated_binding_request<sha1>/parse                 13.3 ns       10.4 ns        14.0 ns
+// authenticated_binding_request<sha1>/read                  20.8 ns       18.8 ns        29.7 ns
+// authenticated_binding_request<sha1>/read content          16.6 ns       16.9 ns        24.6 ns
+// authenticated_binding_request<sha1>/verify               274.2 ns      266.7 ns       310.6 ns
+// authenticated_binding_request<sha1>/write                234.4 ns      247.2 ns       279.5 ns
+// authenticated_binding_request<sha1>/respond              265.8 ns      253.6 ns       343.8 ns
+// authenticated_binding_request<sha256>/parse               12.3 ns       12.0 ns        14.3 ns
+// authenticated_binding_request<sha256>/read                20.5 ns       19.0 ns        29.2 ns
+// authenticated_binding_request<sha256>/read content        16.7 ns       17.8 ns        24.5 ns
+// authenticated_binding_request<sha256>/verify             469.3 ns      430.8 ns       453.3 ns
+// authenticated_binding_request<sha256>/write              400.6 ns      391.7 ns       402.4 ns
+// authenticated_binding_request<sha256>/respond            430.7 ns      423.1 ns       439.4 ns
+// binding_success<peer_address>/parse                       41.9 ns       39.8 ns        49.9 ns
+// binding_success<peer_address>/read                        61.3 ns       48.8 ns        70.7 ns
+// binding_success<peer_address>/read content                65.7 ns       52.8 ns        79.2 ns
+// binding_success<peer_address>/verify                     281.3 ns      251.7 ns       311.2 ns
+// binding_success<peer_address>/write                      267.0 ns      275.6 ns       352.0 ns
+// binding_success<rfc5769_ipv6_address>/parse               43.6 ns       50.5 ns        62.6 ns
+// binding_success<rfc5769_ipv6_address>/read                56.1 ns       60.0 ns        85.2 ns
+// binding_success<rfc5769_ipv6_address>/read content        56.3 ns       67.2 ns        85.9 ns
+// binding_success<rfc5769_ipv6_address>/verify             337.9 ns      342.6 ns       466.4 ns
+// binding_success<rfc5769_ipv6_address>/write              350.2 ns      368.3 ns       466.2 ns
+// binding_failure/parse                                     14.2 ns       10.9 ns        16.3 ns
+// binding_failure/read                                      31.6 ns       32.5 ns        44.7 ns
+// binding_failure/read content                              29.9 ns       30.2 ns        42.4 ns
+// binding_failure/write                                     13.1 ns       11.6 ns        38.7 ns
 
 #include <turner/bench.hpp>
 #include <turner/attribute.hpp>

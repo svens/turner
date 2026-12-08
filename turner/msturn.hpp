@@ -7,6 +7,7 @@
 
 #include <turner/__wire.hpp>
 #include <turner/attribute.hpp>
+#include <turner/field.hpp>
 #include <turner/integrity.hpp>
 #include <turner/method.hpp>
 #include <turner/protocol_error.hpp>
@@ -440,6 +441,15 @@ struct msturn
 	/// \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn/8192de42-81aa-453b-b4f4-77d4889da70e
 	static constexpr auto multiplexed_session_id = attribute<msturn, bytes_value<8>, 0x8095>;
 
+	struct allocate;
+	struct send_request;
+	struct data_indication;
+	struct set_active_destination;
+	struct credentials;
+	struct challenge;
+	struct error_details;
+	struct diagnostics;
+
 	/// Wire format of Message Integrity, used by message reader and writer
 	class integrity_type
 	{
@@ -675,6 +685,214 @@ struct msturn
 		const transport_address &peer,
 		std::span<const std::byte> payload
 	) noexcept;
+};
+
+/**
+ * Allocate. One request message serves initial, authenticated, refresh and teardown (lifetime 0) requests.
+ * \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn sections 3.2.4.1, 3.2.4.4, 3.2.5.1, 3.3.5.1
+ */
+struct msturn::allocate: method<msturn, 0x003, allocate>
+{
+	/// Allocate request
+	struct request: request_type
+	{
+		/// MS-Version
+		optional<msturn::ms_version> ms_version{};
+
+		/// MS-Service Quality
+		optional<msturn::ms_service_quality> ms_service_quality{};
+
+		/// Lifetime
+		optional<msturn::lifetime> lifetime{};
+
+		/// Bandwidth
+		optional<msturn::bandwidth> bandwidth{};
+
+		/// Requested Address Family
+		optional<msturn::requested_address_family> requested_address_family{};
+
+		/// MS-Sequence Number
+		optional<msturn::ms_sequence_number> ms_sequence_number{};
+
+		/// Multiplexed TURN Session ID
+		optional<msturn::multiplexed_session_id> multiplexed_session_id{};
+	};
+
+	/// Allocate response
+	struct success: success_type
+	{
+		/// Lifetime
+		required<msturn::lifetime> lifetime;
+
+		/// XOR Mapped Address
+		required<msturn::xor_mapped_address> xor_mapped_address;
+
+		/// Mapped Address: allocated address, IPv4 when both address families are allocated
+		optional<msturn::mapped_address> mapped_address{};
+
+		/// MS-Alternate Mapped Address: allocated IPv6 address
+		optional<msturn::ms_alternate_mapped_address> ms_alternate_mapped_address{};
+
+		/// Bandwidth
+		optional<msturn::bandwidth> bandwidth{};
+
+		/// MS-Version
+		optional<msturn::ms_version> ms_version{};
+
+		/// MS-Sequence Number
+		optional<msturn::ms_sequence_number> ms_sequence_number{};
+
+		/// Multiplexed TURN Session ID
+		optional<msturn::multiplexed_session_id> multiplexed_session_id{};
+	};
+
+	/// Allocate error response
+	struct failure: failure_type
+	{
+		/// Error Code
+		required<msturn::error_code> error_code;
+	};
+};
+
+/**
+ * Send. Request only: server sends no Send response or error response.
+ * \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn sections 2.2.1, 3.2.4.2, 3.3.5.2
+ */
+struct msturn::send_request: method<msturn, 0x004, send_request>
+{
+	/// Send request
+	struct request: request_type
+	{
+		/// Destination Address
+		required<msturn::destination_address> destination_address;
+
+		/// Data. Send without Data adds permission for Destination Address only.
+		optional<msturn::data> data{};
+
+		/// MS-Version
+		optional<msturn::ms_version> ms_version{};
+
+		/// MS-Sequence Number
+		optional<msturn::ms_sequence_number> ms_sequence_number{};
+
+		/// Multiplexed TURN Session ID
+		optional<msturn::multiplexed_session_id> multiplexed_session_id{};
+	};
+};
+
+/**
+ * Data Indication
+ * \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn sections 3.2.5.5, 3.3.5.4
+ */
+struct msturn::data_indication: method<msturn, 0x005, data_indication>
+{
+	/// Data Indication
+	struct indication: indication_type
+	{
+		/// Remote Address
+		required<msturn::remote_address> remote_address;
+
+		/// Data
+		required<msturn::data> data;
+	};
+};
+
+/**
+ * Set Active Destination
+ * \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn sections 3.2.4.3, 3.2.5.3, 3.3.5.3
+ */
+struct msturn::set_active_destination: method<msturn, 0x006, set_active_destination>
+{
+	/// Set Active Destination request
+	struct request: request_type
+	{
+		/// Destination Address
+		required<msturn::destination_address> destination_address;
+
+		/// MS-Version
+		optional<msturn::ms_version> ms_version{};
+
+		/// MS-Sequence Number
+		optional<msturn::ms_sequence_number> ms_sequence_number{};
+
+		/// Multiplexed TURN Session ID
+		optional<msturn::multiplexed_session_id> multiplexed_session_id{};
+	};
+
+	/// Set Active Destination response
+	struct success: success_type
+	{
+	};
+
+	/// Set Active Destination error response
+	struct failure: failure_type
+	{
+		/// Error Code
+		required<msturn::error_code> error_code;
+	};
+};
+
+/**
+ * Long-term credential attributes of request, each optional
+ * \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn sections 3.2.5.2, 3.3.5.1
+ */
+struct msturn::credentials
+{
+	/// Username
+	optional<msturn::username> username{};
+
+	/// Realm
+	optional<msturn::realm> realm{};
+
+	/// Nonce
+	optional<msturn::nonce> nonce{};
+};
+
+/**
+ * Digest challenge attributes of Allocate error response. Spec requires them in every Allocate error response;
+ * the deployed relay sends them with error code 401 only.
+ * \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn sections 3.1.12, 3.3.5.1
+ */
+struct msturn::challenge
+{
+	/// Realm
+	required<msturn::realm> realm;
+
+	/// Nonce
+	required<msturn::nonce> nonce;
+};
+
+/**
+ * Optional attributes of error response
+ * \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn section 3.3.5.1
+ */
+struct msturn::error_details
+{
+	/// MS-Version, with any error code
+	optional<msturn::ms_version> ms_version{};
+
+	/// Unknown Attributes, with error code 420
+	optional<msturn::unknown_attributes> unknown_attributes{};
+
+	/// Alternate Server, with error code 300 or 401
+	optional<msturn::alternate_server> alternate_server{};
+
+	/// MS-Alternate Host Name, with Alternate Server on HTTPS encapsulated connection
+	optional<msturn::ms_alternate_host_name> ms_alternate_host_name{};
+};
+
+/**
+ * Diagnostic attributes of any Allocate message
+ * \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn/0a4bffc9-6cdc-4525-b76d-34a3606a7603
+ * \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn/571bc09c-81b7-4e53-a64b-1b1c2278b7cb
+ */
+struct msturn::diagnostics
+{
+	/// APP-ID
+	optional<msturn::app_id> app_id{};
+
+	/// SECURE-TAG
+	optional<msturn::secure_tag> secure_tag{};
 };
 
 } // namespace turner
