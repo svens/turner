@@ -30,6 +30,13 @@
 namespace turner
 {
 
+namespace __dispatcher
+{
+
+struct access;
+
+} // namespace __dispatcher
+
 namespace __reader
 {
 
@@ -161,7 +168,8 @@ template <size_t Index, typename Field>
 }
 
 template <typename Content, typename Attributes, typename... Field, size_t... I>
-[[nodiscard]] pal::result<Content> read_content (
+[[nodiscard]] pal::result<void> read_fields (
+	Content &content,
 	std::span<const std::byte> message,
 	Attributes attributes,
 	__message_content::field_list<Field...>,
@@ -169,7 +177,7 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 {
 	if constexpr (sizeof...(Field) == 0)
 	{
-		return __message_content::make<Content, pal::result<Content>>();
+		return {};
 	}
 	else
 	{
@@ -177,9 +185,8 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 		constexpr uint32_t required = ((__field::is_required<Field> ? uint32_t{1} << I : 0) | ...);
 		constexpr bool any_repeated = (__field::is_repeated<Field> || ...);
 
-		auto result = __message_content::make<Content, pal::result<Content>, Field...>();
-		const auto status = __message_content::apply_members<sizeof...(Field)>(
-			*result,
+		return __message_content::apply_members<sizeof...(Field)>(
+			content,
 			[&attributes, message](Field &...field) noexcept
 			{
 				uint32_t found = 0;
@@ -193,7 +200,9 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 							break;
 						}
 					}
-					static_cast<void>((read_field<I>(field, found, attribute, message, status) || ...));
+					static_cast<void>(
+						(read_field<I>(field, found, attribute, message, status) || ...)
+					);
 					if (!status && status.error() != errc::too_many_attributes)
 					{
 						return status;
@@ -206,12 +215,22 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 				return status;
 			}
 		);
-		if (!status)
-		{
-			result = pal::unexpected{status.error()};
-		}
-		return result;
 	}
+}
+
+template <typename Content, typename Attributes, typename... Field, size_t... I>
+[[nodiscard]] pal::result<Content> read_content (
+	std::span<const std::byte> message,
+	Attributes attributes,
+	__message_content::field_list<Field...> fields,
+	std::index_sequence<I...> indices) noexcept
+{
+	auto result = __message_content::make<Content, pal::result<Content>, Field...>();
+	if (const auto status = read_fields(*result, message, attributes, fields, indices); !status)
+	{
+		result = pal::unexpected{status.error()};
+	}
+	return result;
 }
 
 template <typename... Field>
@@ -612,7 +631,20 @@ private:
 		return types;
 	}
 
+	template <typename Content>
+	[[nodiscard]] pal::result<void> read_into (Content &content) const noexcept
+	{
+		return __reader::read_fields(
+			content,
+			message(),
+			wire_attributes(),
+			__message_content::fields<Content>{},
+			std::make_index_sequence<__message_content::field_count<Content>()>{}
+		);
+	}
+
 	friend Protocol;
+	friend struct __dispatcher::access;
 };
 
 } // namespace turner

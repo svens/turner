@@ -1,6 +1,7 @@
 list(APPEND turner_sources
 	turner/__wire.hpp
 	turner/attribute.hpp
+	turner/dispatcher.hpp
 	turner/error.hpp
 	turner/error.cpp
 	turner/field.hpp
@@ -29,6 +30,7 @@ list(APPEND turner_test_sources
 	turner/bench.hpp
 	turner/test.hpp
 	turner/attribute.test.cpp
+	turner/dispatcher.test.cpp
 	turner/error.test.cpp
 	turner/field.test.cpp
 	turner/integrity.test.cpp
