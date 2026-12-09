@@ -400,10 +400,13 @@ private:
 
 	union storage
 	{
-		char none{};
+		char none;
 		std::array<native_type, N> values;
 
-		constexpr storage () noexcept = default;
+		constexpr storage () noexcept
+			: none{}
+		{
+		}
 
 		template <typename U, size_t... I>
 		constexpr storage (const U &value, std::index_sequence<I...>) noexcept
