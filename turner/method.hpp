@@ -39,6 +39,19 @@ struct message
 	static constexpr uint16_t type = Protocol::message_type(Number, Class);
 };
 
+template <typename Protocol, message_class Class>
+	requires (Class == message_class::success || Class == message_class::failure)
+constexpr uint16_t response_type (uint16_t type) noexcept
+{
+	return Protocol::message_type(Protocol::method_number(type), Class);
+}
+
+template <typename Protocol>
+constexpr bool is_request (uint16_t type) noexcept
+{
+	return type == Protocol::message_type(Protocol::method_number(type), message_class::request);
+}
+
 } // namespace __method
 
 /**

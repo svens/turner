@@ -495,9 +495,7 @@ public:
 	///
 	/// Request and everything read from it are invalid after the call, also if writer later fails. For a fallback
 	/// response, copy transaction_id() beforehand and start a message_writer with it and failure content of the
-	/// method, or, for standalone content, also copy type() and start with
-	/// <tt>Protocol::response_type<message_class::failure>(type)</tt>. Hold reader by value so that its later use
-	/// is reported as use after move.
+	/// method. Hold reader by value so that its later use is reported as use after move.
 	template <message_content Content>
 		requires __message_content::usable<Content, Protocol>
 			&& __message_content::has_method_message<Content>
@@ -589,7 +587,7 @@ private:
 	template <message_class Class, typename Content>
 	[[nodiscard]] message_writer<Protocol> start_response (const Content &content) const noexcept
 	{
-		message_writer<Protocol> writer{buffer_, Protocol::template response_type<Class>(type())};
+		message_writer<Protocol> writer{buffer_, __method::response_type<Protocol, Class>(type())};
 		writer.write_fields(content);
 		return writer;
 	}

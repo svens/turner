@@ -100,13 +100,15 @@ struct stun
 		);
 	}
 
-	/// Return message type of response of class \a Class to request of type \a request_type, which must have
-	/// request class bits
-	template <message_class Class>
-		requires (Class == message_class::success || Class == message_class::failure)
-	[[nodiscard]] static constexpr uint16_t response_type (uint16_t request_type) noexcept
+	/// Return method number of message type \a type: inverse of message_type() for method bits, class bits dropped
+	/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-5
+	[[nodiscard]] static constexpr uint16_t method_number (uint16_t type) noexcept
 	{
-		return static_cast<uint16_t>(request_type | __stun::class_bits[std::to_underlying(Class)]);
+		return static_cast<uint16_t>(
+			(type & 0x000f)
+			| ((type & 0x00e0) >> 1)
+			| ((type & 0x3e00) >> 2)
+		);
 	}
 
 	/// Password algorithm number

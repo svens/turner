@@ -6,6 +6,7 @@
 #include <turner/turn.hpp>
 #include <concepts>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -65,25 +66,43 @@ static_assert(msturn::message_type(0x003, failure) == 0x0113);
 static_assert(msturn::message_type(0x004, request) == 0x0004);
 static_assert(msturn::message_type(0x005, indication) == 0x0115);
 
-static_assert(stun::response_type<success>(0x0001) == 0x0101);
-static_assert(stun::response_type<failure>(0x0001) == 0x0111);
-static_assert(turn::response_type<success>(0x0003) == 0x0103);
-static_assert(turn::response_type<failure>(0x0003) == 0x0113);
-static_assert(msturn::response_type<success>(0x0003) == 0x0103);
-static_assert(msturn::response_type<failure>(0x0003) == 0x0113);
-static_assert(msturn::response_type<success>(0x0010) == 0x0110);
-static_assert(msturn::response_type<failure>(0x0010) == 0x0110);
+static_assert(stun::method_number(0x0001) == 0x001);
+static_assert(stun::method_number(0x0111) == 0x001);
+static_assert(stun::method_number(0x3eef) == 0xfff);
+static_assert(stun::method_number(0x3fff) == 0xfff);
+static_assert(turn::method_number(0x0113) == 0x003);
+static_assert(turn::method_number(0x0017) == 0x007);
+static_assert(msturn::method_number(0x0003) == 0x003);
+static_assert(msturn::method_number(0x0103) == 0x003);
+static_assert(msturn::method_number(0x0010) == 0x010);
+static_assert(msturn::method_number(0x0115) == 0x015);
 
-template <typename Protocol>
-consteval bool response_type_matches_message_type () noexcept
+consteval bool stun_method_number_inverts_message_type () noexcept
 {
-	for (uint16_t number = 0; number <= Protocol::max_method_number; ++number)
+	for (uint16_t number = 0; number <= stun::max_method_number; ++number)
 	{
-		const auto request_type = Protocol::message_type(number, request);
-		const auto success_type = Protocol::template response_type<success>(request_type);
-		const auto failure_type = Protocol::template response_type<failure>(request_type);
-		if (success_type != Protocol::message_type(number, success)
-			|| failure_type != Protocol::message_type(number, failure))
+		for (const auto type: {request, success, failure, indication})
+		{
+			if (stun::method_number(stun::message_type(number, type)) != number)
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+static_assert(stun_method_number_inverts_message_type());
+
+consteval bool msturn_method_number_inverts_message_type () noexcept
+{
+	for (uint16_t number = 0; number <= msturn::max_method_number; ++number)
+	{
+		const uint16_t with_class_bit = number | 0x0010;
+		if (msturn::method_number(msturn::message_type(number, request)) != number
+			|| msturn::method_number(msturn::message_type(number, success)) != number
+			|| msturn::method_number(msturn::message_type(number, failure)) != with_class_bit
+			|| msturn::method_number(msturn::message_type(number, indication)) != with_class_bit)
 		{
 			return false;
 		}
@@ -91,13 +110,52 @@ consteval bool response_type_matches_message_type () noexcept
 	return true;
 }
 
-static_assert(response_type_matches_message_type<stun>());
-static_assert(response_type_matches_message_type<msturn>());
+static_assert(msturn_method_number_inverts_message_type());
+
+static_assert(turner::__method::response_type<stun, success>(0x0001) == 0x0101);
+static_assert(turner::__method::response_type<stun, failure>(0x0001) == 0x0111);
+static_assert(turner::__method::response_type<turn, success>(0x0003) == 0x0103);
+static_assert(turner::__method::response_type<turn, failure>(0x0003) == 0x0113);
+static_assert(turner::__method::response_type<msturn, success>(0x0003) == 0x0103);
+static_assert(turner::__method::response_type<msturn, failure>(0x0003) == 0x0113);
+static_assert(turner::__method::response_type<msturn, success>(0x0010) == 0x0110);
+static_assert(turner::__method::response_type<msturn, failure>(0x0010) == 0x0110);
+
+template <typename Protocol>
+consteval bool derived_helpers_match_message_type () noexcept
+{
+	using turner::__method::is_request;
+	using turner::__method::response_type;
+
+	for (uint16_t number = 0; number <= Protocol::max_method_number; ++number)
+	{
+		const auto request_type = Protocol::message_type(number, request);
+		if (response_type<Protocol, success>(request_type) != Protocol::message_type(number, success)
+			|| response_type<Protocol, failure>(request_type) != Protocol::message_type(number, failure))
+		{
+			return false;
+		}
+		for (const auto type: {request, success, failure, indication})
+		{
+			if (is_request<Protocol>(Protocol::message_type(number, type)) != (type == request))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+static_assert(derived_helpers_match_message_type<stun>());
+static_assert(derived_helpers_match_message_type<msturn>());
+
+static_assert(!turner::__method::is_request<stun>(0x4001));
+static_assert(!turner::__method::is_request<msturn>(0x0204));
 
 template <typename Protocol, turner::message_class Class>
 concept has_response_type = requires
 {
-	Protocol::template response_type<Class>(uint16_t{});
+	turner::__method::response_type<Protocol, Class>(uint16_t{});
 };
 
 static_assert(has_response_type<stun, success>);

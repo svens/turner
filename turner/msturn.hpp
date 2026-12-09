@@ -91,13 +91,11 @@ struct msturn
 		return number | __msturn::class_bits[std::to_underlying(type)];
 	}
 
-	/// Return message type of response of class \a Class to request of type \a request_type, which must have
-	/// request class bits
-	template <message_class Class>
-		requires (Class == message_class::success || Class == message_class::failure)
-	[[nodiscard]] static constexpr uint16_t response_type (uint16_t request_type) noexcept
+	/// Return method number of message type \a type: inverse of message_type() for request and success class; for
+	/// failure and indication class, result has bit 0x0010 set
+	[[nodiscard]] static constexpr uint16_t method_number (uint16_t type) noexcept
 	{
-		return request_type | __msturn::class_bits[std::to_underlying(Class)];
+		return type & max_method_number;
 	}
 
 	/// Error code as turner::error_code_value with reason of any length. On write, reason is padded with spaces
