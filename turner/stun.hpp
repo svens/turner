@@ -8,6 +8,7 @@
 #include <turner/__wire.hpp>
 #include <turner/attribute.hpp>
 #include <turner/error.hpp>
+#include <turner/field.hpp>
 #include <turner/integrity.hpp>
 #include <turner/method.hpp>
 #include <turner/reader.hpp>
@@ -55,6 +56,8 @@ struct password_algorithm
 
 static_assert(pal::packed_struct<password_algorithm>);
 
+inline constexpr std::array<uint16_t, 4> class_bits{0x0000, 0x0010, 0x0100, 0x0110};
+
 } // namespace __stun
 
 /**
@@ -77,10 +80,34 @@ struct stun
 	static constexpr size_t cookie_offset = 4;
 
 	/// Magic Cookie
-	static constexpr auto cookie = __wire::bytes<0x21, 0x12, 0xa4, 0x42>;
+	static constexpr auto cookie = __wire::bytes("2112a442");
 
 	/// Attribute padding boundary
 	static constexpr size_t attribute_alignment = 4;
+
+	/// Largest method number
+	static constexpr uint16_t max_method_number = 0x0fff;
+
+	/// Return message type of method \a number in message class \a type: method bits interleaved with class bits
+	/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-5
+	[[nodiscard]] static constexpr uint16_t message_type (uint16_t number, message_class type) noexcept
+	{
+		return static_cast<uint16_t>(
+			(number & 0x000f)
+			| ((number & 0x0070) << 1)
+			| ((number & 0x0f80) << 2)
+			| __stun::class_bits[std::to_underlying(type)]
+		);
+	}
+
+	/// Return message type of response of class \a Class to request of type \a request_type, which must have
+	/// request class bits
+	template <message_class Class>
+		requires (Class == message_class::success || Class == message_class::failure)
+	[[nodiscard]] static constexpr uint16_t response_type (uint16_t request_type) noexcept
+	{
+		return static_cast<uint16_t>(request_type | __stun::class_bits[std::to_underlying(Class)]);
+	}
 
 	/// Password algorithm number
 	/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-18.5
@@ -260,13 +287,6 @@ struct stun
 		}
 	};
 
-	/// Binding
-	static constexpr auto binding = method<
-		stun,
-		0x001,
-		message_class::request_response | message_class::indication
-	>;
-
 	/// MAPPED-ADDRESS
 	/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-14.1
 	static constexpr auto mapped_address = attribute<stun, endpoint_value, 0x0001>;
@@ -319,6 +339,11 @@ struct stun
 	/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-14.15
 	static constexpr auto alternate_server = attribute<stun, endpoint_value, 0x8023>;
 
+	struct binding;
+	struct credentials;
+	struct challenge;
+	struct error_details;
+
 	/// Type of \ref fingerprint
 	class fingerprint_type
 	{
@@ -327,10 +352,10 @@ struct stun
 		static void write (std::span<std::byte, size> attribute, std::span<const std::byte> covered) noexcept;
 
 		template <typename>
-		friend class basic_message_writer;
+		friend class message_writer;
 	};
 
-	/// FINGERPRINT: pass to basic_message_writer::finish() to append it as last attribute
+	/// FINGERPRINT: pass to message_writer::finish() to append it as last attribute
 	/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-14.7
 	static constexpr fingerprint_type fingerprint{};
 
@@ -355,10 +380,10 @@ struct stun
 		) noexcept;
 
 		template <typename>
-		friend class basic_message_reader;
+		friend class message_reader;
 
 		template <typename>
-		friend class basic_message_writer;
+		friend class message_writer;
 	};
 
 	/// Key of MESSAGE-INTEGRITY and MESSAGE-INTEGRITY-SHA256, usable also with \ref turn messages
@@ -379,13 +404,83 @@ struct stun
 	/// message is built in it. \a received must not exceed \a buffer size.
 	///
 	/// Checks message structure (header, attribute layout), length of integrity attributes that
-	/// basic_message_reader::integrity() considers, and FINGERPRINT when present, not whether message type or
+	/// message_reader::integrity() considers, and FINGERPRINT when present, not whether message type or
 	/// attributes are known. Fails with errc::incomplete if \a received bytes do not hold whole message. Bytes
-	/// following the message are ignored: use parsed_message::size() to find them.
-	[[nodiscard]] static pal::result<parsed_message<stun>> parse (
+	/// following the message are ignored: use message_reader::size() to find them.
+	[[nodiscard]] static pal::result<message_reader<stun>> parse (
 		std::span<std::byte> buffer,
 		size_t received
 	) noexcept;
+};
+
+/**
+ * Binding
+ * \see https://datatracker.ietf.org/doc/html/rfc8489#section-3
+ */
+struct stun::binding: method<stun, 0x001, binding>
+{
+	/// Binding request
+	struct request: request_type
+	{
+	};
+
+	/// Binding success response
+	struct success: success_type
+	{
+		/// XOR-MAPPED-ADDRESS
+		required<stun::xor_mapped_address> xor_mapped_address;
+	};
+
+	/// Binding error response
+	struct failure: failure_type
+	{
+		/// ERROR-CODE
+		required<stun::error_code> error_code;
+	};
+
+	/// Binding indication
+	struct indication: indication_type
+	{
+	};
+};
+
+/// Long-term credential attributes of request, each optional
+/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-9.2
+struct stun::credentials
+{
+	/// USERNAME
+	optional<stun::username> username{};
+
+	/// REALM
+	optional<stun::realm> realm{};
+
+	/// NONCE
+	optional<stun::nonce> nonce{};
+};
+
+/// Long-term credential challenge attributes of error response with error code 401 or 438
+/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-9.2.4
+struct stun::challenge
+{
+	/// REALM
+	required<stun::realm> realm;
+
+	/// NONCE
+	required<stun::nonce> nonce;
+};
+
+/// Optional attributes of error response, by error code
+/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-6.3.4
+struct stun::error_details
+{
+	/// UNKNOWN-ATTRIBUTES, with error code 420
+	optional<stun::unknown_attributes> unknown_attributes{};
+
+	/// ALTERNATE-SERVER, with error code 300
+	optional<stun::alternate_server> alternate_server{};
+
+	/// ALTERNATE-DOMAIN, with error code 300
+	optional<stun::alternate_domain> alternate_domain{};
 };
 
 } // namespace turner

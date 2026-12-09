@@ -1,8 +1,8 @@
 #include <turner/turn.hpp>
 #include <turner/__wire.hpp>
 #include <turner/error.hpp>
-#include <turner/protocol.hpp>
 #include <turner/reader.hpp>
+#include <turner/session.hpp>
 #include <turner/stun.hpp>
 #include <turner/value.hpp>
 #include <turner/writer.hpp>
@@ -23,33 +23,35 @@ using __wire::attribute_header_size;
 constexpr uint8_t first_channel_first_byte = turn::channel_number_value::first >> 8;
 constexpr uint8_t last_channel_first_byte = turn::channel_number_value::last >> 8;
 
+constexpr uint16_t data_indication_type = turn::message_type(0x007, message_class::indication);
+
 } // namespace
 
-pal::result<parsed_message<turn>> turn::parse (std::span<std::byte> buffer, size_t received) noexcept
+pal::result<message_reader<turn>> turn::parse (std::span<std::byte> buffer, size_t received) noexcept
 {
 	return __stun::parse(buffer, received).transform([&](uint16_t attributes_end) noexcept
 	{
-		return parsed_message<turn>{buffer, attributes_end};
+		return message_reader<turn>{buffer, attributes_end};
 	});
 }
 
-content turn::peek (std::span<const std::byte> bytes) noexcept
+session_content turn::peek (std::span<const std::byte> bytes) noexcept
 {
 	if (bytes.empty())
 	{
-		return content::need_more;
+		return session_content::need_more;
 	}
 
 	const auto first = std::to_integer<uint8_t>(bytes.front());
 	if (first <= __wire::stun_first_byte_max)
 	{
-		return content::message;
+		return session_content::message;
 	}
 	if (first_channel_first_byte <= first && first <= last_channel_first_byte)
 	{
-		return content::data;
+		return session_content::data;
 	}
-	return content::other;
+	return session_content::other;
 }
 
 pal::result<turn::channel_data> turn::parse_channel_data (
@@ -105,6 +107,7 @@ std::span<const std::byte> turn::make_data_indication (
 {
 	return __writer::make_data_indication<turn, decltype(xor_peer_address), decltype(data)>(
 		buffer,
+		data_indication_type,
 		id,
 		peer,
 		payload

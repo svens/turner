@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -86,9 +87,29 @@ struct without_write: valid_value
 	static void write () = delete;
 };
 
+struct with_min_size_above_max_size: valid_value
+{
+	static constexpr size_t min_size = valid_value::max_size + 1;
+};
+
+struct with_max_size_above_length: valid_value
+{
+	static constexpr size_t max_size = 0x10000;
+};
+
+struct with_owning_native: valid_value
+{
+	using native_type = std::string;
+	static size_t size (const std::string &) noexcept;
+	static pal::result<std::string> read (std::span<const std::byte>, std::span<const std::byte>) noexcept;
+	static void write (std::span<const std::byte>, std::span<std::byte>, const std::string &) noexcept;
+};
+
 static_assert(turner::attribute_value<valid_value>);
 static_assert(!turner::attribute_value<without_min_size>);
 static_assert(!turner::attribute_value<without_max_size>);
+static_assert(!turner::attribute_value<with_min_size_above_max_size>);
+static_assert(!turner::attribute_value<with_max_size_above_length>);
 static_assert(!turner::attribute_value<with_throwing_size>);
 static_assert(!turner::attribute_value<with_other_size_result>);
 static_assert(!turner::attribute_value<with_throwing_read>);
@@ -96,6 +117,7 @@ static_assert(!turner::attribute_value<with_other_read_result>);
 static_assert(!turner::attribute_value<with_throwing_write>);
 static_assert(!turner::attribute_value<with_other_write_result>);
 static_assert(!turner::attribute_value<without_write>);
+static_assert(!turner::attribute_value<with_owning_native>);
 static_assert(!turner::attribute_value<int>);
 static_assert(!turner::attribute_value<std::string_view>);
 
@@ -282,14 +304,11 @@ struct xor_endpoint
 	static constexpr std::string_view message = "0101003c" "2112a442" "b7e7a701" "bc34d686" "fa87dfae";
 
 	static constexpr pal::net::ip::port_type rfc5769_port{32853};
-	static constexpr auto rfc5769_ipv6 = pal::net::ip::make_address_v6(pal::net::ip::address_v6::bytes_type{
-		0x20, 0x01, 0x0d, 0xb8, 0x12, 0x34, 0x56, 0x78, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
-	});
 
 	static constexpr sample<value_type> samples[] =
 	{
 		{"0001a147" "e112a643", {ipv4, rfc5769_port}},
-		{"0002a147" "0113a9fa" "a5d3f179" "bc25f4b5" "bed2b9d9", {rfc5769_ipv6, rfc5769_port}},
+		{"0002a147" "0113a9fa" "a5d3f179" "bc25f4b5" "bed2b9d9", turner_test::rfc5769_ipv6_address},
 	};
 };
 

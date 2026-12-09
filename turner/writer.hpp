@@ -2,15 +2,15 @@
 
 /**
  * \file turner/writer.hpp
- * Typed message writer
+ * Message writer
  */
 
 #include <turner/__wire.hpp>
 #include <turner/attribute.hpp>
 #include <turner/error.hpp>
+#include <turner/field.hpp>
 #include <turner/integrity.hpp>
 #include <turner/method.hpp>
-#include <turner/protocol.hpp>
 #include <pal/result.hpp>
 #include <algorithm>
 #include <concepts>
@@ -47,6 +47,7 @@ void write_header (
 template <typename Protocol, typename PeerAttribute, typename DataAttribute>
 std::span<const std::byte> make_data_indication (
 	std::span<std::byte> buffer,
+	uint16_t type,
 	const typename Protocol::transaction_id &id,
 	const typename PeerAttribute::value_type::native_type &peer,
 	std::span<const std::byte> payload) noexcept
@@ -62,12 +63,7 @@ std::span<const std::byte> make_data_indication (
 	;
 	const auto padding = __wire::padding(payload.size(), Protocol::attribute_alignment);
 	const auto message = __wire::frame_around(buffer, payload, prefix_size, padding);
-	write_header<Protocol>(
-		message,
-		Protocol::data_indication.type,
-		message.size() - Protocol::header_size,
-		id
-	);
+	write_header<Protocol>(message, type, message.size() - Protocol::header_size, id);
 
 	const auto attributes = message.subspan(attributes_offset);
 	__wire::type_and_length::write(attributes, PeerAttribute::type, peer_size);
@@ -81,23 +77,27 @@ std::span<const std::byte> make_data_indication (
 
 } // namespace __writer
 
-/// Writer of message of type \a Message (message_type) into caller's buffer. First failure is kept: later
-/// writes do nothing and finish() reports it. Response writers come from basic_message_reader::to_success()
-/// and basic_message_reader::to_error().
-template <typename Message>
-class basic_message_writer
+template <typename Protocol>
+class message_reader;
+
+/// Writer of \a Protocol message into caller's buffer. After first failure, later writes do nothing and finish()
+/// reports that failure. Attribute does not fit if it exceeds buffer or makes message longer than message length
+/// field allows.
+template <typename Protocol>
+class message_writer
 {
 public:
 
-	/// Protocol that defines the message
-	using protocol_type = typename Message::protocol_type;
+	/// Protocol the message is written as
+	using protocol_type = Protocol;
 
-	/// Start writing request or indication with \a transaction_id into \a buffer. If \a buffer is too small
-	/// for message header (for MS-TURN, header and Magic Cookie), finish() fails with errc::buffer_too_small.
-	basic_message_writer (
+	/// Start writing message of \a type (as in message header, host byte order) with \a transaction_id into
+	/// \a buffer. Fails with errc::buffer_too_small if message header (for MS-TURN, with Magic Cookie) does not
+	/// fit.
+	message_writer (
 		std::span<std::byte> buffer,
-		const typename protocol_type::transaction_id &transaction_id) noexcept
-		requires(__method::has(message_class::request | message_class::indication, __method::class_of<Message>))
+		const typename Protocol::transaction_id &transaction_id,
+		uint16_t type) noexcept
 	{
 		if (buffer.size() < size_)
 		{
@@ -105,13 +105,28 @@ public:
 			return;
 		}
 		buffer_ = buffer.first((std::min)(buffer.size(), max_message_size));
-		__writer::write_header<protocol_type>(buffer_, Message::type, 0, transaction_id);
+		__writer::write_header<Protocol>(buffer_, type, 0, transaction_id);
 	}
 
-	/// Append attribute with \a value, which must not refer to bytes of the buffer. Fails with
-	/// errc::unexpected_attribute_length if size of \a value is outside bounds of attribute value type, and
-	/// with errc::buffer_too_small if attribute does not fit into buffer or into what message length field
-	/// can express. Not available for attribute without value (flag).
+	/// Start writing \a content's message with \a transaction_id into \a buffer, and append \a content.
+	/// Values of \a content must not refer to bytes of the buffer.
+	/// \see write(const Content &)
+	template <message_content Content>
+		requires __message_content::has_method_message<Content>
+			&& __message_content::usable<Content, Protocol>
+	message_writer (
+		std::span<std::byte> buffer,
+		const typename Protocol::transaction_id &transaction_id,
+		const Content &content) noexcept
+		: message_writer{buffer, transaction_id, __message_content::base_of<Content>::type}
+	{
+		write_fields(content);
+	}
+
+	/// Append attribute with \a value, which must not refer to bytes of the buffer. Not available for attribute
+	/// without value (flag). Fails with:
+	/// - errc::unexpected_attribute_length if size of \a value is outside bounds of attribute value type
+	/// - errc::buffer_too_small if attribute does not fit
 	template <typename Self, typename P, attribute_value V, uint16_t Type>
 		requires usable_with<attribute_type<P, V, Type>, protocol_type>
 			&& (!std::is_empty_v<typename V::native_type>)
@@ -122,8 +137,7 @@ public:
 		return std::forward<Self>(self);
 	}
 
-	/// Append attribute without value (flag). Fails with errc::buffer_too_small if attribute does not fit
-	/// into buffer or into what message length field can express.
+	/// Append attribute without value (flag). Fails with errc::buffer_too_small if attribute does not fit.
 	template <typename Self, typename P, attribute_value V, uint16_t Type>
 		requires usable_with<attribute_type<P, V, Type>, protocol_type>
 			&& std::is_empty_v<typename V::native_type>
@@ -131,6 +145,24 @@ public:
 	Self &&write (this Self &&self, attribute_type<P, V, Type>) noexcept
 	{
 		self.template append<V>(Type, typename V::native_type{});
+		return std::forward<Self>(self);
+	}
+
+	/// Append attributes of fields of \a content, in field declaration order:
+	/// - required field always
+	/// - optional field if it holds a value
+	/// - flag field if set
+	/// - repeated field once per value
+	///
+	/// Errors are same as for single-attribute write(). \a content has no method message base: method content is
+	/// written by the constructor or message_reader::to_response().
+	template <typename Self, message_content Content>
+		requires (!__message_content::has_method_message<Content>)
+			&& (__message_content::usable_fields<protocol_type>(__message_content::fields<Content>{}))
+			&& (!std::is_const_v<std::remove_reference_t<Self>>)
+	Self &&write (this Self &&self, const Content &content) noexcept
+	{
+		self.write_fields(content);
 		return std::forward<Self>(self);
 	}
 
@@ -144,8 +176,8 @@ public:
 	}
 
 	/// Append FINGERPRINT as last attribute and return written message, or first failure. Fails with
-	/// errc::buffer_too_small if FINGERPRINT does not fit into buffer or into what message length field can
-	/// express. Available only for protocols that define FINGERPRINT (stun::fingerprint).
+	/// errc::buffer_too_small if FINGERPRINT does not fit. Available only for protocols that define FINGERPRINT
+	/// (stun::fingerprint).
 	template <std::same_as<typename protocol_type::fingerprint_type> Fingerprint>
 	[[nodiscard]] pal::result<std::span<const std::byte>> finish (Fingerprint) && noexcept
 	{
@@ -156,8 +188,7 @@ public:
 	}
 
 	/// Append integrity attribute matching \a key as last attribute and return written message, or first
-	/// failure. Fails with errc::buffer_too_small if attribute does not fit into buffer or into what message
-	/// length field can express.
+	/// failure. Fails with errc::buffer_too_small if attribute does not fit.
 	template <typename P>
 		requires std::derived_from<protocol_type, P>
 	[[nodiscard]] pal::result<std::span<const std::byte>> finish (integrity_key<P> &key) && noexcept
@@ -191,11 +222,13 @@ private:
 	size_t size_ = __wire::attributes_offset<protocol_type>;
 	errc error_{};
 
-	explicit basic_message_writer (std::span<std::byte> buffer) noexcept
+	message_writer (std::span<std::byte> buffer, uint16_t type) noexcept
 		: buffer_{buffer.first((std::min)(buffer.size(), max_message_size))}
 	{
-		__wire::type_and_length::write(buffer_, Message::type, 0);
+		__wire::type_and_length::write(buffer_, type, 0);
 	}
+
+	friend class message_reader<protocol_type>;
 
 	[[nodiscard]] pal::result<void> check_room (size_t size) const noexcept
 	{
@@ -212,7 +245,8 @@ private:
 
 	std::span<const std::byte> complete (size_t size) noexcept
 	{
-		__wire::type_and_length::write(buffer_, Message::type, size - protocol_type::header_size);
+		const auto type = __wire::type_and_length::read(buffer_).type.value();
+		__wire::type_and_length::write(buffer_, type, size - protocol_type::header_size);
 		return buffer_.first(size);
 	}
 
@@ -247,6 +281,50 @@ private:
 		buffer_ = {};
 	}
 
+	template <typename Content>
+	void write_fields (const Content &content) noexcept
+	{
+		__message_content::apply_members<__message_content::field_count<Content>()>(
+			content,
+			[&](const auto &...field) noexcept
+			{
+				(write_field(field), ...);
+			}
+		);
+	}
+
+	template <typename Field>
+	void write_field (const Field &field) noexcept
+	{
+		using value_type = typename decltype(Field::attribute)::value_type;
+		constexpr auto type = Field::attribute.type;
+		if constexpr (__field::is_required<Field>)
+		{
+			append<value_type>(type, *field);
+		}
+		else if constexpr (__field::is_optional<Field>)
+		{
+			if (field)
+			{
+				append<value_type>(type, *field);
+			}
+		}
+		else if constexpr (__field::is_flag<Field>)
+		{
+			if (field)
+			{
+				append<value_type>(type, typename value_type::native_type{});
+			}
+		}
+		else
+		{
+			for (const auto &value: field)
+			{
+				append<value_type>(type, value);
+			}
+		}
+	}
+
 	template <attribute_value V>
 	void append (uint16_t type, const typename V::native_type &value) noexcept
 	{
@@ -271,13 +349,6 @@ private:
 		std::ranges::fill(attribute.subspan(attribute_header_size + length), std::byte{});
 		size_ += attribute_header_size + padded_length;
 	}
-
-	template <typename>
-	friend class basic_message_reader;
 };
-
-/// Writer of message that \a Entity denotes: message, or method with single initiating class
-template <auto Entity>
-using message_writer = basic_message_writer<message_of<decltype(Entity)>>;
 
 } // namespace turner

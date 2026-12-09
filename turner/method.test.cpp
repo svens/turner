@@ -1,120 +1,400 @@
 #include <turner/method.hpp>
-#include <turner/protocol.hpp>
+#include <turner/attribute.hpp>
+#include <turner/field.hpp>
+#include <turner/msturn.hpp>
+#include <turner/stun.hpp>
+#include <turner/turn.hpp>
 #include <concepts>
+#include <cstdint>
+#include <string>
+#include <string_view>
 #include <type_traits>
+#include <utility>
 
 namespace
 {
 
-using turner::message_class;
+using turner::msturn;
+using turner::stun;
+using turner::turn;
+using turner::usable_with;
 
-struct proto
-{ };
-
-struct derived_proto: proto
-{ };
-
-struct other_proto
-{ };
-
-constexpr auto all = turner::method<proto, 0x001, message_class::request_response | message_class::indication>;
-constexpr auto req = turner::request<proto, 0x003>;
-constexpr auto ind = turner::indication<proto, 0x006>;
-constexpr auto req_only = turner::method<proto, 0x004, message_class::request>;
-
-template <auto M>
-concept has_request = requires
+struct binding: turner::method<stun, 0x001, binding>
 {
-	M.request;
+	struct request: request_type
+	{
+	};
+
+	struct success: success_type
+	{
+	};
+
+	struct failure: failure_type
+	{
+	};
+
+	struct indication: indication_type
+	{
+	};
 };
 
-template <auto M>
-concept has_indication = requires
+static_assert(binding::request::type == 0x0001);
+static_assert(binding::success::type == 0x0101);
+static_assert(binding::failure::type == 0x0111);
+static_assert(binding::indication::type == 0x0011);
+static_assert(std::same_as<binding::request::method_type, binding>);
+static_assert(std::same_as<binding::protocol_type, stun>);
+static_assert(binding::method_number == 0x001);
+static_assert(std::same_as<binding::request::protocol_type, stun>);
+
+using enum turner::message_class;
+
+static_assert(stun::message_type(0x010, request) == 0x0020);
+static_assert(stun::message_type(0x080, request) == 0x0200);
+static_assert(stun::message_type(0xfff, request) == 0x3eef);
+static_assert(stun::message_type(0xfff, failure) == 0x3fff);
+
+static_assert(turn::message_type(0x003, request) == 0x0003);
+static_assert(turn::message_type(0x003, success) == 0x0103);
+static_assert(turn::message_type(0x003, failure) == 0x0113);
+static_assert(turn::message_type(0x007, indication) == 0x0017);
+
+static_assert(msturn::message_type(0x003, request) == 0x0003);
+static_assert(msturn::message_type(0x003, success) == 0x0103);
+static_assert(msturn::message_type(0x003, failure) == 0x0113);
+static_assert(msturn::message_type(0x004, request) == 0x0004);
+static_assert(msturn::message_type(0x005, indication) == 0x0115);
+
+static_assert(stun::response_type<success>(0x0001) == 0x0101);
+static_assert(stun::response_type<failure>(0x0001) == 0x0111);
+static_assert(turn::response_type<success>(0x0003) == 0x0103);
+static_assert(turn::response_type<failure>(0x0003) == 0x0113);
+static_assert(msturn::response_type<success>(0x0003) == 0x0103);
+static_assert(msturn::response_type<failure>(0x0003) == 0x0113);
+static_assert(msturn::response_type<success>(0x0010) == 0x0110);
+static_assert(msturn::response_type<failure>(0x0010) == 0x0110);
+
+template <typename Protocol>
+consteval bool response_type_matches_message_type () noexcept
 {
-	M.indication;
+	for (uint16_t number = 0; number <= Protocol::max_method_number; ++number)
+	{
+		const auto request_type = Protocol::message_type(number, request);
+		const auto success_type = Protocol::template response_type<success>(request_type);
+		const auto failure_type = Protocol::template response_type<failure>(request_type);
+		if (success_type != Protocol::message_type(number, success)
+			|| failure_type != Protocol::message_type(number, failure))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+static_assert(response_type_matches_message_type<stun>());
+static_assert(response_type_matches_message_type<msturn>());
+
+template <typename Protocol, turner::message_class Class>
+concept has_response_type = requires
+{
+	Protocol::template response_type<Class>(uint16_t{});
 };
 
-template <auto M>
-concept has_success = requires
+static_assert(has_response_type<stun, success>);
+static_assert(has_response_type<msturn, failure>);
+static_assert(!has_response_type<stun, request>);
+static_assert(!has_response_type<stun, indication>);
+static_assert(!has_response_type<msturn, request>);
+static_assert(!has_response_type<msturn, indication>);
+
+struct allocate: turner::method<turn, 0x003, allocate>
 {
-	M.success;
+	struct request: request_type
+	{
+		turner::required<turn::requested_transport> requested_transport;
+		turner::optional<turn::lifetime> lifetime{};
+		turner::flag<turn::dont_fragment> dont_fragment{};
+		turner::repeated<turn::xor_peer_address, 2> xor_peer_address{};
+	};
+
+	struct success: success_type
+	{
+	};
 };
 
-template <auto M>
-concept has_error = requires
+struct msturn_allocate: turner::method<msturn, 0x003, msturn_allocate>
 {
-	M.error;
+	struct request: request_type
+	{
+	};
 };
 
-template <auto M>
-concept has_type = requires
+struct own_protocol
 {
-	M.type;
+	static constexpr uint16_t max_method_number = 0x000f;
+
+	static constexpr uint16_t message_type (uint16_t number, turner::message_class type) noexcept
+	{
+		return static_cast<uint16_t>(number | (std::to_underlying(type) << 8));
+	}
+
+	struct ping: turner::method<own_protocol, 0x00f, ping>
+	{
+		struct request: request_type
+		{
+		};
+
+		struct indication: indication_type
+		{
+		};
+	};
 };
 
-static_assert(has_request<all> && has_indication<all> && has_success<all> && has_error<all>);
-static_assert(has_request<req> && !has_indication<req> && has_success<req> && has_error<req>);
-static_assert(!has_request<ind> && has_indication<ind> && !has_success<ind> && !has_error<ind>);
-static_assert(has_request<req_only> && !has_indication<req_only> && !has_success<req_only> && !has_error<req_only>);
+static_assert(own_protocol::ping::request::type == 0x000f);
+static_assert(own_protocol::ping::indication::type == 0x010f);
 
-static_assert(!has_type<all>);
-static_assert(has_type<req> && has_type<ind> && has_type<req_only>);
-static_assert(has_type<req.success> && has_type<all.indication>);
-static_assert(!has_success<req.request>);
+struct test_protocol: stun
+{
+	struct echo: turner::method<test_protocol, 0x080, echo>
+	{
+		struct request: request_type
+		{
+			turner::required<stun::username> username;
+			turner::optional<stun::realm> realm{};
+		};
 
-static_assert(all.request.type == 0x0001);
-static_assert(all.indication.type == 0x0011);
-static_assert(all.success.type == 0x0101);
-static_assert(all.error.type == 0x0111);
-static_assert(req.type == 0x0003 && req.request.type == 0x0003);
-static_assert(req.success.type == 0x0103);
-static_assert(req.error.type == 0x0113);
-static_assert(ind.type == 0x0016 && ind.indication.type == 0x0016);
-static_assert(req_only.type == 0x0004);
+		struct success: success_type
+		{
+		};
+	};
+};
 
-static_assert(turner::request<proto, 0x010>.type == 0x0020);
-static_assert(turner::request<proto, 0x080>.type == 0x0200);
-static_assert(turner::request<proto, 0xfff>.type == 0x3eef);
-static_assert(turner::request<proto, 0xfff>.error.type == 0x3fff);
+static_assert(test_protocol::echo::request::type == 0x0200);
+static_assert(test_protocol::echo::success::type == 0x0300);
 
-static_assert(req.method == 0x003 && req.success.method == 0x003);
-static_assert(req.request.classes == req.classes);
-static_assert(req.classes == (message_class::request | message_class::success | message_class::error));
+template <typename Username>
+concept designated_echo = requires(Username username)
+{
+	test_protocol::echo::request{.username = username};
+};
 
-static_assert(turner::message<decltype(req)>);
-static_assert(turner::message<decltype(ind)>);
-static_assert(turner::message<decltype(req_only)>);
-static_assert(turner::message<decltype(req.success)>);
-static_assert(turner::message<decltype(all.request)>);
-static_assert(!turner::message<decltype(all)>);
-static_assert(!turner::message<int>);
+template <typename Realm>
+concept designated_echo_without_username = requires(Realm realm)
+{
+	test_protocol::echo::request{.realm = realm};
+};
 
-static_assert(std::same_as<turner::message_of<decltype(req)>, turner::message_of<decltype(req.request)>>);
-static_assert(std::same_as<turner::message_of<decltype(ind)>, turner::message_of<decltype(ind.indication)>>);
-static_assert(std::same_as<turner::message_of<decltype((req))>, turner::message_of<decltype(req.request)>>);
-static_assert(!std::same_as<turner::message_of<decltype(req)>, turner::message_of<decltype(req.success)>>);
-static_assert(turner::message_of<decltype(req)>::type == 0x0003);
+static_assert(designated_echo<std::string_view>);
+static_assert(!designated_echo_without_username<std::string_view>);
 
-template <turner::message auto M>
-constexpr auto type_of = turner::message_of<decltype(M)>::type;
+template <typename Protocol, uint16_t Number>
+concept method_number = requires
+{
+	typename turner::method<Protocol, Number, void>;
+};
 
-static_assert(type_of<req> == type_of<req.request>);
-static_assert(type_of<req.error> == 0x0113);
-static_assert(type_of<all.indication> == 0x0011);
+static_assert(method_number<stun, 0x0fff>);
+static_assert(!method_number<stun, 0x1000>);
+static_assert(method_number<msturn, 0x00ff>);
+static_assert(!method_number<msturn, 0x0100>);
 
-static_assert(turner::usable_with<decltype(req), proto>);
-static_assert(turner::usable_with<decltype(req), derived_proto>);
-static_assert(turner::usable_with<decltype(req.success), derived_proto>);
-static_assert(!turner::usable_with<decltype(req), other_proto>);
-static_assert(!turner::usable_with<decltype(turner::request<derived_proto, 0x003>), proto>);
+static_assert(usable_with<binding, turn>);
+static_assert(usable_with<binding::request, turn>);
+static_assert(!usable_with<allocate, stun>);
+static_assert(!usable_with<allocate::request, stun>);
+static_assert(!usable_with<msturn_allocate::request, turn>);
+static_assert(!usable_with<binding::request, msturn>);
+static_assert(usable_with<binding::request, test_protocol>);
+static_assert(usable_with<test_protocol::echo::request, test_protocol>);
+static_assert(!usable_with<test_protocol::echo::request, stun>);
 
-template <auto M>
-constexpr message_class class_of = turner::__method::class_of<std::remove_cvref_t<decltype(M)>>;
+template <uint16_t Type>
+constexpr auto numbered = turner::attribute<turn, decltype(turn::lifetime)::value_type, Type>;
 
-static_assert(class_of<req.request> == message_class::request);
-static_assert(class_of<req.success> == message_class::success);
-static_assert(class_of<req.error> == message_class::error);
-static_assert(class_of<ind.indication> == message_class::indication);
-static_assert(class_of<all.indication> == message_class::indication);
+template <uint16_t Type>
+using numbered_field = turner::optional<numbered<Type>>;
+
+struct standalone_content
+{
+	turner::required<turn::xor_peer_address> xor_peer_address;
+	turner::optional<turn::lifetime> lifetime{};
+};
+
+struct empty_content
+{
+};
+
+struct sixteen_fields
+{
+	numbered_field<0x8001> f1{};
+	numbered_field<0x8002> f2{};
+	numbered_field<0x8003> f3{};
+	numbered_field<0x8004> f4{};
+	numbered_field<0x8005> f5{};
+	numbered_field<0x8006> f6{};
+	numbered_field<0x8007> f7{};
+	numbered_field<0x8008> f8{};
+	numbered_field<0x8009> f9{};
+	numbered_field<0x800a> f10{};
+	numbered_field<0x800b> f11{};
+	numbered_field<0x800c> f12{};
+	numbered_field<0x800d> f13{};
+	numbered_field<0x800e> f14{};
+	numbered_field<0x800f> f15{};
+	numbered_field<0x8010> f16{};
+};
+
+struct sixteen_fields_with_base: allocate::request_type
+{
+	numbered_field<0x8001> f1{};
+	numbered_field<0x8002> f2{};
+	numbered_field<0x8003> f3{};
+	numbered_field<0x8004> f4{};
+	numbered_field<0x8005> f5{};
+	numbered_field<0x8006> f6{};
+	numbered_field<0x8007> f7{};
+	numbered_field<0x8008> f8{};
+	numbered_field<0x8009> f9{};
+	numbered_field<0x800a> f10{};
+	numbered_field<0x800b> f11{};
+	numbered_field<0x800c> f12{};
+	numbered_field<0x800d> f13{};
+	numbered_field<0x800e> f14{};
+	numbered_field<0x800f> f15{};
+	numbered_field<0x8010> f16{};
+};
+
+struct seventeen_flat_fields
+{
+	numbered_field<0x8001> f1{};
+	numbered_field<0x8002> f2{};
+	numbered_field<0x8003> f3{};
+	numbered_field<0x8004> f4{};
+	numbered_field<0x8005> f5{};
+	numbered_field<0x8006> f6{};
+	numbered_field<0x8007> f7{};
+	numbered_field<0x8008> f8{};
+	numbered_field<0x8009> f9{};
+	numbered_field<0x800a> f10{};
+	numbered_field<0x800b> f11{};
+	numbered_field<0x800c> f12{};
+	numbered_field<0x800d> f13{};
+	numbered_field<0x800e> f14{};
+	numbered_field<0x800f> f15{};
+	numbered_field<0x8010> f16{};
+	numbered_field<0x8011> f17{};
+};
+
+struct duplicate_attribute
+{
+	turner::required<turn::lifetime> lifetime;
+	turner::optional<turn::lifetime> other_lifetime{};
+};
+
+struct trailing_int
+{
+	turner::required<turn::lifetime> lifetime;
+	int other;
+};
+
+struct leading_int
+{
+	int other;
+	turner::required<turn::lifetime> lifetime;
+};
+
+struct string_member
+{
+	turner::required<turn::lifetime> lifetime;
+	std::string other;
+};
+
+struct foreign_empty
+{
+};
+
+struct with_foreign_empty: foreign_empty
+{
+	turner::required<turn::lifetime> lifetime;
+};
+
+struct with_foreign_fields: standalone_content
+{
+	turner::optional<turn::realm> realm{};
+};
+
+struct with_two_bases: allocate::request_type, foreign_empty
+{
+	turner::required<turn::lifetime> lifetime;
+};
+
+struct derived_empty: allocate::request
+{
+};
+
+struct derived_with_field: allocate::request
+{
+	turner::optional<turn::realm> realm{};
+};
+
+struct method_tag: allocate::request_type
+{
+};
+
+struct derived_from_tag: method_tag
+{
+	turner::required<turn::lifetime> lifetime;
+};
+
+struct required_aggregate_native
+{
+	turner::required<turner::msturn::ms_sequence_number> sequence_number;
+};
+
+struct optional_aggregate_native
+{
+	turner::optional<turner::msturn::ms_sequence_number> sequence_number{};
+};
+
+struct repeated_aggregate_native
+{
+	turner::repeated<turner::msturn::ms_sequence_number, 2> sequence_number{};
+};
+
+class not_aggregate
+{
+public:
+
+	not_aggregate () noexcept = default;
+
+	turner::optional<turn::lifetime> lifetime{};
+};
+
+static_assert(turner::message_content<standalone_content>);
+static_assert(!turner::message_content<empty_content>);
+static_assert(!turner::message_content<std::remove_const_t<decltype(stun::username)>>);
+static_assert(!turner::message_content<stun::fingerprint_type>);
+static_assert(!turner::message_content<std::remove_const_t<decltype(turner::attributes<stun::username, stun::realm>)>>);
+static_assert(turner::message_content<allocate::request>);
+static_assert(turner::message_content<allocate::success>);
+static_assert(turner::message_content<sixteen_fields>);
+static_assert(turner::message_content<sixteen_fields_with_base>);
+static_assert(!turner::message_content<seventeen_flat_fields>);
+static_assert(!turner::message_content<duplicate_attribute>);
+static_assert(!turner::message_content<trailing_int>);
+static_assert(!turner::message_content<leading_int>);
+static_assert(!turner::message_content<string_member>);
+static_assert(!turner::message_content<with_foreign_empty>);
+static_assert(!turner::message_content<with_foreign_fields>);
+static_assert(!turner::message_content<with_two_bases>);
+static_assert(!turner::message_content<derived_empty>);
+static_assert(!turner::message_content<derived_with_field>);
+static_assert(!turner::message_content<derived_from_tag>);
+static_assert(turner::message_content<required_aggregate_native>);
+static_assert(turner::message_content<optional_aggregate_native>);
+static_assert(turner::message_content<repeated_aggregate_native>);
+static_assert(!turner::message_content<not_aggregate>);
+static_assert(!turner::message_content<int>);
+static_assert(!turner::message_content<turner::required<turn::lifetime>>);
 
 } // namespace

@@ -6,11 +6,13 @@
  * \internal
  */
 
+#include <turner/__wire.hpp>
 #include <turner/error.hpp>
 #include <turner/integrity.hpp>
 #include <turner/reader.hpp>
 #include <turner/value.hpp>
 #include <pal/net/ip/address_v4.hpp>
+#include <pal/net/ip/address_v6.hpp>
 #include <pal/net/ip/port_type.hpp>
 #include <pal/result.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -18,6 +20,7 @@
 #include <array>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -28,36 +31,7 @@
 namespace turner_test
 {
 
-constexpr unsigned hex_digit (char c)
-{
-	if ('0' <= c && c <= '9')
-	{
-		return static_cast<unsigned>(c - '0');
-	}
-	if ('a' <= c && c <= 'f')
-	{
-		return static_cast<unsigned>(c - 'a' + 10);
-	}
-	throw std::invalid_argument{"invalid hex digit"};
-}
-
-constexpr std::byte hex_byte (char high, char low)
-{
-	return static_cast<std::byte>((hex_digit(high) << 4) | hex_digit(low));
-}
-
-template <size_t N>
-constexpr std::array<std::byte, (N - 1) / 2> bytes (const char (&hex)[N])
-{
-	static_assert(N % 2 == 1, "odd number of hex digits");
-
-	std::array<std::byte, (N - 1) / 2> result{};
-	for (size_t i = 0; i < result.size(); ++i)
-	{
-		result[i] = hex_byte(hex[2 * i], hex[2 * i + 1]);
-	}
-	return result;
-}
+using turner::__wire::bytes;
 
 inline std::vector<std::byte> to_bytes (std::string_view hex)
 {
@@ -69,7 +43,13 @@ inline std::vector<std::byte> to_bytes (std::string_view hex)
 	std::vector<std::byte> result(hex.size() / 2);
 	for (size_t i = 0; i < result.size(); ++i)
 	{
-		result[i] = hex_byte(hex[2 * i], hex[2 * i + 1]);
+		const auto high = turner::__wire::hex_digit(hex[2 * i]);
+		const auto low = turner::__wire::hex_digit(hex[2 * i + 1]);
+		if (high == turner::__wire::invalid_hex_digit || low == turner::__wire::invalid_hex_digit)
+		{
+			throw std::invalid_argument{"invalid hex digit"};
+		}
+		result[i] = static_cast<std::byte>((high << 4) | low);
 	}
 	return result;
 }
@@ -465,6 +445,16 @@ inline constexpr auto test_ipv4 = pal::net::ip::make_address_v4(pal::net::ip::ad
 inline constexpr turner::transport_address peer_address{test_ipv4, pal::net::ip::port_type{32853}};
 inline constexpr turner::transport_address server_address{test_ipv4, pal::net::ip::port_type{3478}};
 
+inline constexpr turner::transport_address rfc5769_ipv6_address
+{
+	pal::net::ip::address_v6{
+		pal::net::ip::address_v6::bytes_type{
+			0x20, 0x01, 0x0d, 0xb8, 0x12, 0x34, 0x56, 0x78, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77
+		}
+	},
+	pal::net::ip::port_type{32853},
+};
+
 inline std::vector<std::byte> make_buffer (size_t size = 256)
 {
 	return std::vector<std::byte>(size, filler);
@@ -475,6 +465,25 @@ inline std::vector<std::byte> buffer_of (std::span<const std::byte> bytes, size_
 	std::vector<std::byte> buffer{bytes.begin(), bytes.end()};
 	buffer.resize(buffer.size() + trailing, garbage);
 	return buffer;
+}
+
+template <typename Protocol>
+void append (std::vector<std::byte> &message, uint16_t type, std::string_view value)
+{
+	message.push_back(static_cast<std::byte>(type >> 8));
+	message.push_back(static_cast<std::byte>(type & 0xff));
+	message.push_back(static_cast<std::byte>(value.size() >> 8));
+	message.push_back(static_cast<std::byte>(value.size() & 0xff));
+	const auto bytes = std::as_bytes(std::span{value});
+	message.insert(message.end(), bytes.begin(), bytes.end());
+	while ((message.size() - Protocol::header_size) % Protocol::attribute_alignment != 0)
+	{
+		message.push_back(garbage);
+	}
+
+	const auto length = message.size() - Protocol::header_size;
+	message[2] = static_cast<std::byte>(length >> 8);
+	message[3] = static_cast<std::byte>(length & 0xff);
 }
 
 template <size_t Size>
@@ -535,22 +544,35 @@ typename Protocol::integrity_key sha256_key ()
 	return std::move(*key);
 }
 
-template <typename Protocol, auto Entity>
-turner::message_reader<Entity> parse_in (std::span<std::byte> buffer, std::span<const std::byte> message)
+template <typename Protocol>
+turner::message_reader<Protocol> parse (std::span<std::byte> buffer)
 {
-	std::ranges::copy(message, buffer.begin());
-	const auto parsed = Protocol::parse(buffer, message.size());
+	const auto parsed = Protocol::parse(buffer, buffer.size());
 	REQUIRE(parsed);
-	const auto reader = parsed->as(Entity);
-	REQUIRE(reader);
-	return *reader;
+	return *parsed;
 }
 
-template <typename Protocol, auto Entity>
-turner::message_reader<Entity> parse_as (std::span<const std::byte> message, std::vector<std::byte> &buffer)
+template <typename Protocol>
+turner::message_reader<Protocol> parse_as (std::span<const std::byte> message, std::vector<std::byte> &buffer)
 {
-	buffer.resize(message.size());
-	return parse_in<Protocol, Entity>(buffer, message);
+	buffer.assign(message.begin(), message.end());
+	return parse<Protocol>(buffer);
+}
+
+inline std::span<const std::byte> place_payload (std::vector<std::byte> &buffer, size_t offset, std::string_view payload)
+{
+	const auto bytes = as_bytes(payload);
+	std::ranges::copy(bytes, buffer.begin() + static_cast<std::ptrdiff_t>(offset));
+	return std::span<const std::byte>{buffer}.subspan(offset, bytes.size());
+}
+
+inline void check_only_frame_written (std::span<const std::byte> buffer, std::span<const std::byte> frame)
+{
+	const auto before = static_cast<size_t>(frame.data() - buffer.data());
+	CHECK(std::ranges::count(buffer.first(before), filler) == static_cast<std::ptrdiff_t>(before));
+
+	const auto after = buffer.subspan(before + frame.size());
+	CHECK(std::ranges::count(after, filler) == static_cast<std::ptrdiff_t>(after.size()));
 }
 
 } // namespace turner_test

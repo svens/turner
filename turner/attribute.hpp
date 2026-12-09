@@ -7,9 +7,11 @@
 
 #include <turner/__wire.hpp>
 #include <pal/result.hpp>
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <ranges>
 #include <span>
 #include <type_traits>
 
@@ -27,20 +29,31 @@ concept attribute_value = requires(
 	std::span<std::byte> out,
 	const typename T::native_type &native)
 {
+	requires std::is_trivially_copyable_v<typename T::native_type>;
 	{ T::min_size } -> std::convertible_to<size_t>;
 	{ T::max_size } -> std::convertible_to<size_t>;
+	requires T::min_size <= T::max_size;
+	requires T::max_size <= 0xffff;
 	{ T::size(native) } noexcept -> std::same_as<size_t>;
 	{ T::read(message, value) } noexcept -> std::same_as<pal::result<typename T::native_type>>;
 	{ T::write(message, out, native) } noexcept -> std::same_as<void>;
 };
 
+namespace __attribute_value
+{
+
+template <typename Native, typename Fallback>
+concept dangling_fallback = std::ranges::range<Fallback>
+	&& std::ranges::borrowed_range<Native>
+	&& !std::ranges::borrowed_range<Fallback>
+	&& std::convertible_to<Fallback, Native>;
+
+} // namespace __attribute_value
+
 /// \a Protocol attribute \a Type with value handled by \a Value
 template <typename Protocol, attribute_value Value, uint16_t Type>
 struct attribute_type
 {
-	static_assert(Value::min_size <= Value::max_size, "Value min_size exceeds max_size");
-	static_assert(Value::max_size <= 0xffff, "Value max_size exceeds what attribute length can express");
-
 	/// Protocol that defines the attribute
 	using protocol_type = Protocol;
 
@@ -119,10 +132,10 @@ using protocol_of = typename most_derived<typename Attribute::protocol_type...>:
 template <uint16_t... Type>
 constexpr bool distinct () noexcept
 {
-	constexpr uint16_t types[] = {Type...};
-	for (size_t i = 0; i < sizeof...(Type); ++i)
+	constexpr std::array<uint16_t, sizeof...(Type)> types{Type...};
+	for (size_t i = 0; i < types.size(); ++i)
 	{
-		for (size_t j = i + 1; j < sizeof...(Type); ++j)
+		for (size_t j = i + 1; j < types.size(); ++j)
 		{
 			if (types[i] == types[j])
 			{
@@ -168,6 +181,11 @@ struct attribute_list
 	/// Most derived protocol of listed attributes
 	using protocol_type = __attribute_list::protocol_of<Attribute...>;
 };
+
+/// True if \a Entity (attribute or attribute list) is usable with \a Protocol: it is defined by \a Protocol or its
+/// base.
+template <typename Entity, typename Protocol>
+concept usable_with = std::derived_from<Protocol, typename std::remove_cvref_t<Entity>::protocol_type>;
 
 /// List of \a Entry attributes and attribute lists, flattened in declaration order. Fails to compile if the list:
 /// - is empty

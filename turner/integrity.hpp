@@ -19,11 +19,11 @@
 namespace turner
 {
 
-template <typename Message>
-class basic_message_reader;
+template <typename Protocol>
+class message_reader;
 
-template <typename Message>
-class basic_message_writer;
+template <typename Protocol>
+class message_writer;
 
 /// Message integrity algorithm
 enum class integrity_algorithm
@@ -129,8 +129,8 @@ struct integrity_credentials
 	__integrity::octets password; ///< Password
 };
 
-/// Key of message integrity attribute, ready for basic_message_reader::verify() and
-/// basic_message_writer::finish(). It is keyed once on creation, so these calls do not allocate; they update its
+/// Key of message integrity attribute, ready for message_reader::verify() and
+/// message_writer::finish(). It is keyed once on creation, so these calls do not allocate; they update its
 /// state and need exclusive access to it. Application keeps it in its session or authentication context.
 ///
 /// Key for \ref stun is usable also with \ref turn messages.
@@ -172,10 +172,10 @@ private:
 	}
 
 	template <typename>
-	friend class basic_message_reader;
+	friend class message_reader;
 
 	template <typename>
-	friend class basic_message_writer;
+	friend class message_writer;
 };
 
 namespace __integrity

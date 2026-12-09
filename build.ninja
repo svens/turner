@@ -55,8 +55,8 @@ rule fuzz-action
 build fuzz/turner/msturn: fuzz-action
   fuzz_source = turner/msturn.fuzz.cpp
 
-build fuzz/turner/sniff: fuzz-action
-  fuzz_source = turner/sniff.fuzz.cpp
+build fuzz/turner/session: fuzz-action
+  fuzz_source = turner/session.fuzz.cpp
 
 build fuzz/turner/stun: fuzz-action
   fuzz_source = turner/stun.fuzz.cpp

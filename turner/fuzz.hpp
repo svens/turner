@@ -9,8 +9,12 @@
 #include <turner/__wire.hpp>
 #include <turner/attribute.hpp>
 #include <turner/error.hpp>
+#include <turner/field.hpp>
 #include <turner/integrity.hpp>
+#include <turner/method.hpp>
 #include <turner/protocol_error.hpp>
+#include <turner/reader.hpp>
+#include <turner/writer.hpp>
 #include <pal/result.hpp>
 #include <algorithm>
 #include <concepts>
@@ -19,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <ranges>
 #include <span>
@@ -145,11 +150,7 @@ public:
 		}
 	}
 
-	byte_buffer (const byte_buffer &that)
-		: byte_buffer{std::span<const std::byte>{that}}
-	{
-	}
-
+	byte_buffer (const byte_buffer &) = delete;
 	byte_buffer (byte_buffer &&) noexcept = default;
 	byte_buffer &operator= (byte_buffer &&) noexcept = default;
 	byte_buffer &operator= (const byte_buffer &) = delete;
@@ -175,11 +176,6 @@ public:
 		return data_.get() + size_;
 	}
 
-	friend bool operator== (const byte_buffer &a, const byte_buffer &b) noexcept
-	{
-		return a.size_ == b.size_ && (a.size_ == 0 || std::memcmp(a.data(), b.data(), a.size_) == 0);
-	}
-
 private:
 
 	std::unique_ptr<std::byte[]> data_;
@@ -194,6 +190,13 @@ inline byte_buffer copy_of (std::span<const std::byte> bytes, size_t tailroom = 
 inline bool failed_with (std::error_code error, turner::errc expected)
 {
 	return error == turner::make_error_code(expected);
+}
+
+template <typename T>
+T valid (pal::result<T> &&result)
+{
+	require(result.has_value());
+	return std::move(*result);
 }
 
 template <auto Attribute, typename Reader>
@@ -292,107 +295,6 @@ void check_integrity (const Reader &reader, Key &...keys)
 	(check_verify(reader, keys), ...);
 }
 
-template <typename Protocol, auto Request, auto Response, typename Transition, typename Check>
-void check_transition (std::span<const std::byte> message, Transition transition, Check check)
-{
-	if (turner::__wire::type_and_length::read(message).type != Request.type)
-	{
-		return;
-	}
-
-	constexpr size_t tailroom = 512;
-	auto buffer = copy_of(message, tailroom);
-	const auto parsed = Protocol::parse(buffer, message.size());
-	require(parsed.has_value());
-
-	auto request = parsed->as(Request);
-	require(request.has_value());
-	const auto transaction_id = request->transaction_id();
-
-	const auto response = transition(std::move(*request));
-	require(response.has_value());
-
-	auto copy = copy_of(*response);
-	const auto reparsed = Protocol::parse(copy, copy.size());
-	require(reparsed.has_value() && reparsed->size() == copy.size());
-	const auto reader = reparsed->as(Response);
-	require(reader.has_value());
-	require(reader->transaction_id() == transaction_id);
-	check(*reader);
-}
-
-template <typename Protocol, auto Request, auto Success, auto Error, typename Key>
-void check_transitions (std::span<const std::byte> message, Key &key, turner::integrity_algorithm algorithm)
-{
-	check_transition<Protocol, Request, Success>(
-		message,
-		[](auto &&request)
-		{
-			return std::move(request).to_success().finish();
-		},
-		[](const auto &response)
-		{
-			require(response.integrity() == turner::integrity_algorithm::none);
-		}
-	);
-
-	check_transition<Protocol, Request, Success>(
-		message,
-		[&](auto &&request)
-		{
-			return std::move(request).to_success().finish(key);
-		},
-		[&](const auto &response)
-		{
-			require(response.integrity() == algorithm);
-			require(response.verify(key).has_value());
-		}
-	);
-
-	check_transition<Protocol, Request, Error>(
-		message,
-		[&](auto &&request)
-		{
-			return std::move(request).to_error(turner::protocol_errc::bad_request).finish(key);
-		},
-		[&](const auto &response)
-		{
-			const auto error = response.read(Protocol::error_code);
-			require(error && *error == turner::protocol_errc::bad_request);
-			require(response.integrity() == algorithm);
-			require(response.verify(key).has_value());
-		}
-	);
-
-	if constexpr (requires { Protocol::fingerprint; })
-	{
-		check_transition<Protocol, Request, Success>(
-			message,
-			[](auto &&request)
-			{
-				return std::move(request).to_success().finish(Protocol::fingerprint);
-			},
-			[](const auto &response)
-			{
-				require(response.integrity() == turner::integrity_algorithm::none);
-			}
-		);
-
-		check_transition<Protocol, Request, Success>(
-			message,
-			[&](auto &&request)
-			{
-				return std::move(request).to_success().finish(key, Protocol::fingerprint);
-			},
-			[&](const auto &response)
-			{
-				require(response.integrity() == algorithm);
-				require(response.verify(key).has_value());
-			}
-		);
-	}
-}
-
 template <typename Protocol>
 std::span<const std::byte> parse_twice (std::span<const std::byte> input, byte_buffer &buffer)
 {
@@ -415,6 +317,324 @@ std::span<const std::byte> parse_twice (std::span<const std::byte> input, byte_b
 	require(parsed->size() == tailed_parsed->size());
 	require(parsed->type() == tailed_parsed->type());
 	return std::span{buffer}.first(parsed->size());
+}
+
+template <typename ValueType>
+struct rewritten
+{
+	template <typename T>
+	static bool same (const T &original, const T &written)
+	{
+		return same_value(original, written);
+	}
+};
+
+struct content_expectation
+{
+	size_t error_position = std::numeric_limits<size_t>::max();
+	std::error_code error{};
+	bool too_many = false;
+	bool missing = false;
+};
+
+template <typename Field, typename Reader>
+void expect_field (const Reader &reader, content_expectation &expected)
+{
+	auto each = reader.read_each(Field::attribute);
+	auto value = each.begin();
+	size_t position = 0;
+	size_t count = 0;
+	for (const auto attribute: reader.wire_attributes())
+	{
+		if (attribute.type == Field::attribute.type)
+		{
+			const auto result = *value;
+			++value;
+			++count;
+			if (!result && position < expected.error_position)
+			{
+				expected.error_position = position;
+				expected.error = result.error();
+			}
+			if constexpr (!turner::__field::is_repeated<Field>)
+			{
+				break;
+			}
+		}
+		++position;
+	}
+	if constexpr (turner::__field::is_repeated<Field>)
+	{
+		expected.too_many = expected.too_many || count > Field::capacity;
+	}
+	else if constexpr (turner::__field::is_required<Field>)
+	{
+		expected.missing = expected.missing || count == 0;
+	}
+}
+
+template <typename Field, typename Reader>
+void check_field (const Field &field, const Reader &reader, std::span<const std::byte> message)
+{
+	if constexpr (turner::__field::is_repeated<Field>)
+	{
+		size_t index = 0;
+		for (const auto value: reader.read_each(Field::attribute))
+		{
+			require(value.has_value() && index < field.size() && same_value(field[index], *value));
+			check_value(field[index], message);
+			++index;
+		}
+		require(index == field.size());
+	}
+	else
+	{
+		const auto single = reader.read(Field::attribute);
+		require(single || failed_with(single.error(), turner::errc::attribute_not_found));
+		if constexpr (turner::__field::is_required<Field>)
+		{
+			require(single && same_value(*field, *single));
+			check_value(*field, message);
+		}
+		else if constexpr (turner::__field::is_optional<Field>)
+		{
+			require(field.has_value() == single.has_value());
+			if (field)
+			{
+				require(same_value(*field, *single));
+				check_value(*field, message);
+			}
+		}
+		else
+		{
+			require(static_cast<bool>(field) == single.has_value());
+		}
+	}
+}
+
+template <typename Field>
+size_t attribute_count (const Field &field)
+{
+	if constexpr (turner::__field::is_repeated<Field>)
+	{
+		return field.size();
+	}
+	else if constexpr (turner::__field::is_required<Field>)
+	{
+		return 1;
+	}
+	else if constexpr (turner::__field::is_optional<Field>)
+	{
+		return field.has_value() ? 1 : 0;
+	}
+	else
+	{
+		return static_cast<bool>(field) ? 1 : 0;
+	}
+}
+
+template <typename... Content>
+std::vector<uint16_t> field_types_of ()
+{
+	std::vector<uint16_t> types;
+	const auto append = [&]<typename... Field>(turner::__message_content::field_list<Field...>)
+	{
+		(types.push_back(Field::attribute.type), ...);
+	};
+	(append(turner::__message_content::fields<Content>{}), ...);
+	return types;
+}
+
+template <typename Field, typename Compare>
+bool same_field (const Field &a, const Field &b, Compare compare)
+{
+	if constexpr (turner::__field::is_repeated<Field>)
+	{
+		return std::ranges::equal(a, b, compare);
+	}
+	else if constexpr (turner::__field::is_required<Field>)
+	{
+		return compare(*a, *b);
+	}
+	else if constexpr (turner::__field::is_optional<Field>)
+	{
+		return a.has_value() == b.has_value() && (!a || compare(*a, *b));
+	}
+	else
+	{
+		return static_cast<bool>(a) == static_cast<bool>(b);
+	}
+}
+
+template <typename Content, typename F>
+void for_each_field (const Content &content, F &&f)
+{
+	turner::__message_content::apply_members<turner::__message_content::field_count<Content>()>(
+		content,
+		[&](const auto &...field) { (f(field), ...); }
+	);
+}
+
+template <typename Content, typename F>
+void for_each_field_pair (const Content &a, const Content &b, F &&f)
+{
+	constexpr auto count = turner::__message_content::field_count<Content>();
+	turner::__message_content::apply_members<count>(a, [&](const auto &...field_a)
+	{
+		turner::__message_content::apply_members<count>(b, [&](const auto &...field_b)
+		{
+			(f(field_a, field_b), ...);
+		});
+	});
+}
+
+template <typename Protocol, typename Content>
+pal::result<std::span<const std::byte>> write_content (
+	const Content &content,
+	const typename Protocol::transaction_id &id,
+	std::span<std::byte> buffer)
+{
+	if constexpr (turner::__message_content::has_method_message<Content>)
+	{
+		return turner::message_writer<Protocol>{buffer, id, content}.finish();
+	}
+	else
+	{
+		return turner::message_writer<Protocol>{buffer, id, uint16_t{0x0001}}.write(content).finish();
+	}
+}
+
+template <typename Content>
+consteval uint16_t written_type () noexcept
+{
+	if constexpr (turner::__message_content::has_method_message<Content>)
+	{
+		return turner::__message_content::base_of<Content>::type;
+	}
+	else
+	{
+		return 0x0001;
+	}
+}
+
+template <typename Content, typename Protocol>
+pal::result<Content> rewrite (
+	const Content &content,
+	const turner::message_reader<Protocol> &reader,
+	std::span<std::byte> buffer)
+{
+	const auto message = write_content<Protocol>(content, reader.transaction_id(), buffer);
+	require(message.has_value());
+
+	auto exact = copy_of({}, message->size());
+	const auto exact_message = write_content<Protocol>(content, reader.transaction_id(), exact);
+	require(exact_message.has_value() && same_bytes(*exact_message, *message));
+	auto smaller = copy_of({}, message->size() - 1);
+	const auto failed = write_content<Protocol>(content, reader.transaction_id(), smaller);
+	require(!failed && failed_with(failed.error(), turner::errc::buffer_too_small));
+
+	const auto parsed = Protocol::parse(buffer, message->size());
+	require(parsed.has_value());
+	require(parsed->type() == written_type<Content>());
+	require(parsed->transaction_id() == reader.transaction_id());
+	std::vector<uint16_t> expected_types;
+	for_each_field(content, [&](const auto &field)
+	{
+		expected_types.insert(expected_types.end(), attribute_count(field), field.attribute.type);
+	});
+	std::vector<uint16_t> written_types;
+	for (const auto attribute: parsed->wire_attributes())
+	{
+		written_types.push_back(attribute.type);
+	}
+	require(written_types == expected_types);
+	return parsed->template read<Content>();
+}
+
+template <typename Content, typename Protocol>
+void check_content (
+	const turner::message_reader<Protocol> &reader,
+	std::span<const std::byte> message,
+	std::span<std::byte> first_buffer,
+	std::span<std::byte> second_buffer)
+{
+	content_expectation expected;
+	[&]<typename... Field>(turner::__message_content::field_list<Field...>)
+	{
+		(expect_field<Field>(reader, expected), ...);
+	}(turner::__message_content::fields<Content>{});
+
+	const auto content = reader.template read<Content>();
+	if (expected.error)
+	{
+		require(!content && content.error() == expected.error);
+		return;
+	}
+	if (expected.too_many)
+	{
+		require(!content && failed_with(content.error(), turner::errc::too_many_attributes));
+		return;
+	}
+	if (expected.missing)
+	{
+		require(!content && failed_with(content.error(), turner::errc::attribute_not_found));
+		return;
+	}
+	require(content.has_value());
+	for_each_field(*content, [&](const auto &field) { check_field(field, reader, message); });
+
+	const auto first = rewrite(*content, reader, first_buffer);
+	require(first.has_value());
+	for_each_field_pair(*content, *first, [](const auto &a, const auto &b)
+	{
+		using value_type = typename decltype(std::remove_cvref_t<decltype(a)>::attribute)::value_type;
+		const auto same = [](const auto &x, const auto &y)
+		{
+			return rewritten<value_type>::same(x, y);
+		};
+		require(same_field(a, b, same));
+	});
+
+	const auto second = rewrite(*first, reader, second_buffer);
+	require(second.has_value());
+	for_each_field_pair(*first, *second, [](const auto &a, const auto &b)
+	{
+		require(same_field(a, b, [](const auto &x, const auto &y) { return same_value(x, y); }));
+	});
+}
+
+template <typename... Content, typename Protocol>
+void check_contents (const turner::message_reader<Protocol> &reader, std::span<const std::byte> message)
+{
+	if (message.size() > read_check_limit)
+	{
+		return;
+	}
+	const auto size = 2 * reader.size() + 256;
+	auto first = copy_of({}, size);
+	auto second = copy_of({}, size);
+	(check_content<Content>(reader, message, first, second), ...);
+}
+
+template <typename... Content, typename Protocol>
+void check_unknown (const turner::message_reader<Protocol> &reader)
+{
+	const auto known = field_types_of<Content...>();
+	turner::attribute_type_list expected;
+	for (const auto attribute: reader.wire_attributes())
+	{
+		if (expected.size() == turner::attribute_type_list::capacity)
+		{
+			break;
+		}
+		if (attribute.type < 0x8000
+			&& std::ranges::find(known, attribute.type) == known.end()
+			&& std::ranges::find(expected, attribute.type) == expected.end())
+		{
+			expected.push_back(attribute.type);
+		}
+	}
+	require(std::ranges::equal(reader.template unknown<Content...>(), expected));
 }
 
 } // namespace turner_fuzz

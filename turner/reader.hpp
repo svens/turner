@@ -2,36 +2,33 @@
 
 /**
  * \file turner/reader.hpp
- * Parsed message and typed message reader
+ * Message reader
  */
 
 #include <turner/__wire.hpp>
 #include <turner/attribute.hpp>
 #include <turner/error.hpp>
+#include <turner/field.hpp>
 #include <turner/integrity.hpp>
 #include <turner/method.hpp>
-#include <turner/protocol.hpp>
-#include <turner/protocol_error.hpp>
 #include <turner/value.hpp>
 #include <turner/writer.hpp>
 #include <pal/packed_struct.hpp>
 #include <pal/result.hpp>
 #include <algorithm>
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <ranges>
 #include <span>
+#include <system_error>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
 namespace turner
 {
-
-template <typename Protocol>
-class parsed_message;
 
 namespace __reader
 {
@@ -48,11 +45,6 @@ size_t message_size (std::span<const std::byte> buffer) noexcept
 {
 	return Protocol::header_size + __wire::type_and_length::read(buffer).length;
 }
-
-template <typename Request, message_class Class>
-using response_writer = basic_message_writer<
-	message_type<typename Request::protocol_type, Request::method, Class, Request::classes>
->;
 
 template <attribute_value Value>
 [[nodiscard]] pal::result<typename Value::native_type> read_value (
@@ -111,6 +103,158 @@ template <typename... Attribute, typename Attributes, size_t... I>
 	}
 	return values;
 }
+
+template <size_t Index, typename Field>
+[[nodiscard]] bool read_field (
+	Field &field,
+	uint32_t &found,
+	const wire_attribute &attribute,
+	std::span<const std::byte> message,
+	pal::result<void> &status) noexcept
+{
+	if (attribute.type != Field::attribute.type)
+	{
+		return false;
+	}
+	constexpr uint32_t bit = uint32_t{1} << Index;
+	if constexpr (!__field::is_repeated<Field>)
+	{
+		if (found & bit)
+		{
+			return true;
+		}
+	}
+
+	const auto value = read_value<typename decltype(Field::attribute)::value_type>(message, attribute.value);
+	if (!value)
+	{
+		status = pal::unexpected{value.error()};
+	}
+	else if constexpr (__field::is_repeated<Field>)
+	{
+		if (field.size() == Field::capacity)
+		{
+			status = pal::unexpected{make_error_code(errc::too_many_attributes)};
+		}
+		else
+		{
+			field.push_back(*value);
+		}
+	}
+	else
+	{
+		if constexpr (__field::is_flag<Field>)
+		{
+			field = true;
+		}
+		else if constexpr (__field::is_required<Field>)
+		{
+			__field::access::set(field, *value);
+		}
+		else
+		{
+			field.emplace(*value);
+		}
+		found |= bit;
+	}
+	return true;
+}
+
+template <typename Content, typename Attributes, typename... Field, size_t... I>
+[[nodiscard]] pal::result<Content> read_content (
+	std::span<const std::byte> message,
+	Attributes attributes,
+	__message_content::field_list<Field...>,
+	std::index_sequence<I...>) noexcept
+{
+	if constexpr (sizeof...(Field) == 0)
+	{
+		return __message_content::make<Content, pal::result<Content>>();
+	}
+	else
+	{
+		constexpr uint32_t single = ((__field::is_repeated<Field> ? 0 : uint32_t{1} << I) | ...);
+		constexpr uint32_t required = ((__field::is_required<Field> ? uint32_t{1} << I : 0) | ...);
+		constexpr bool any_repeated = (__field::is_repeated<Field> || ...);
+
+		auto result = __message_content::make<Content, pal::result<Content>, Field...>();
+		const auto status = __message_content::apply_members<sizeof...(Field)>(
+			*result,
+			[&attributes, message](Field &...field) noexcept
+			{
+				uint32_t found = 0;
+				pal::result<void> status{};
+				for (const auto attribute: attributes)
+				{
+					if constexpr (!any_repeated)
+					{
+						if (found == single)
+						{
+							break;
+						}
+					}
+					static_cast<void>((read_field<I>(field, found, attribute, message, status) || ...));
+					if (!status && status.error() != errc::too_many_attributes)
+					{
+						return status;
+					}
+				}
+				if (status && (found & required) != required)
+				{
+					status = pal::unexpected{make_error_code(errc::attribute_not_found)};
+				}
+				return status;
+			}
+		);
+		if (!status)
+		{
+			result = pal::unexpected{status.error()};
+		}
+		return result;
+	}
+}
+
+template <typename... Field>
+consteval std::array<uint16_t, sizeof...(Field)> types_of (__message_content::field_list<Field...>) noexcept
+{
+	return {Field::attribute.type...};
+}
+
+template <typename... Content>
+consteval auto join_field_types () noexcept
+{
+	std::array<uint16_t, (__message_content::field_count<Content>() + ... + 0)> types{};
+	auto out = types.begin();
+	((out = std::ranges::copy(types_of(__message_content::fields<Content>{}), out).out), ...);
+	return types;
+}
+
+template <typename... Content>
+inline constexpr auto field_types = join_field_types<Content...>();
+
+template <typename... Content>
+consteval bool distinct_fields () noexcept
+{
+	return []<size_t... I>(std::index_sequence<I...>) noexcept
+	{
+		return __attribute_list::distinct<field_types<Content...>[I]...>();
+	}(std::make_index_sequence<field_types<Content...>.size()>{});
+}
+
+template <typename... Content>
+concept distinct_field_types = distinct_fields<Content...>();
+
+template <typename Content>
+concept success_content = std::same_as<
+	__message_content::base_of<Content>,
+	typename __message_content::base_of<Content>::method_type::success_type
+>;
+
+template <typename Content>
+concept failure_content = std::same_as<
+	__message_content::base_of<Content>,
+	typename __message_content::base_of<Content>::method_type::failure_type
+>;
 
 } // namespace __reader
 
@@ -191,28 +335,22 @@ private:
 	}
 };
 
-/// Reader of validated message of type \a Message (message_type). Created by parsed_message::as().
-template <typename Message>
-class basic_message_reader
+/// Validated \a Protocol message. Created by \c Protocol::parse().
+template <typename Protocol>
+class message_reader
 {
 public:
 
-	/// Protocol that defines the message
-	using protocol_type = typename Message::protocol_type;
-
-	/// Return message transaction ID. Reference is valid while its bytes in the buffer are unchanged.
-	[[nodiscard]] const typename protocol_type::transaction_id &transaction_id () const noexcept
-	{
-		return __reader::transaction_id<protocol_type>(buffer_);
-	}
+	/// Protocol the message was parsed as
+	using protocol_type = Protocol;
 
 	/// Iterator over message attributes
-	using wire_attribute_iterator = turner::wire_attribute_iterator<protocol_type>;
+	using wire_attribute_iterator = turner::wire_attribute_iterator<Protocol>;
 
 	/// Iterator over values of every occurrence of \a Attribute in message
 	template <auto Attribute>
 	using attribute_value_iterator = turner::attribute_value_iterator<
-		protocol_type,
+		Protocol,
 		typename decltype(Attribute)::value_type,
 		decltype(Attribute)::type
 	>;
@@ -224,190 +362,6 @@ public:
 	/// Tuple of results of reading attributes of \a List, in list order: what read(list) returns
 	template <auto List>
 	using attribute_values = typename __reader::list_values<std::remove_cvref_t<decltype(List)>>::type;
-
-	/// Return message attributes as they appear in message, in message order. Attributes end at first integrity
-	/// attribute or FINGERPRINT: these and anything following them are not returned, here or by other readers
-	/// of attributes.
-	[[nodiscard]] std::ranges::subrange<wire_attribute_iterator> wire_attributes () const noexcept
-	{
-		const std::span<const std::byte> attributes = buffer_.first(protocol_type::header_size + attributes_end_)
-			.subspan(__wire::attributes_offset<protocol_type>);
-		return {wire_attribute_iterator{attributes}, wire_attribute_iterator{attributes.last(0)}};
-	}
-
-	/// Return value of first occurrence of given attribute in message. Fails with errc::attribute_not_found
-	/// if there is none, and with errc::unexpected_attribute_length or errc::unexpected_attribute_value if it
-	/// is malformed.
-	template <typename P, attribute_value V, uint16_t Type>
-		requires usable_with<attribute_type<P, V, Type>, protocol_type>
-	[[nodiscard]] pal::result<typename V::native_type> read (attribute_type<P, V, Type>) const noexcept
-	{
-		for (const auto attribute: wire_attributes())
-		{
-			if (attribute.type == Type)
-			{
-				return __reader::read_value<V>(message(), attribute.value);
-			}
-		}
-		return make_unexpected(errc::attribute_not_found);
-	}
-
-	/// Return value of first occurrence of \a attribute in message, or \a fallback if there is none. Fails
-	/// with errc::unexpected_attribute_length or errc::unexpected_attribute_value if the attribute is
-	/// malformed. Not available for attribute without value (flag): use read() to test its presence.
-	template <typename P, attribute_value V, uint16_t Type>
-		requires usable_with<attribute_type<P, V, Type>, protocol_type>
-			&& (!std::is_empty_v<typename V::native_type>)
-	[[nodiscard]] pal::result<typename V::native_type> read_or (
-		attribute_type<P, V, Type> attribute,
-		const typename V::native_type &fallback) const noexcept
-	{
-		auto value = read(attribute);
-		if (!value && value.error() == errc::attribute_not_found)
-		{
-			return fallback;
-		}
-		return value;
-	}
-
-	/// Not available: value of attribute refers to bytes it does not own, \a fallback temporary would be
-	/// destroyed while returned value still refers to it.
-	template <typename P, attribute_value V, uint16_t Type, std::ranges::range Fallback>
-		requires usable_with<attribute_type<P, V, Type>, protocol_type>
-			&& std::ranges::borrowed_range<typename V::native_type>
-			&& (!std::ranges::borrowed_range<Fallback>)
-			&& std::convertible_to<Fallback, typename V::native_type>
-	pal::result<typename V::native_type> read_or (attribute_type<P, V, Type>, Fallback &&fallback) const = delete;
-
-	/// Return range of values of every occurrence of given attribute in message, in message order. Each
-	/// element is result of reading one occurrence: value, or errc::unexpected_attribute_length or
-	/// errc::unexpected_attribute_value if that occurrence is malformed.
-	template <typename P, attribute_value V, uint16_t Type>
-		requires usable_with<attribute_type<P, V, Type>, protocol_type>
-	[[nodiscard]] attribute_value_range<attribute<P, V, Type>> read_each (
-		attribute_type<P, V, Type>) const noexcept
-	{
-		using iterator = attribute_value_iterator<attribute<P, V, Type>>;
-		const auto attributes = wire_attributes();
-		return {
-			iterator{attributes, message()},
-			iterator{{attributes.end(), attributes.end()}, message()},
-		};
-	}
-
-	/// Return values of first occurrence of each attribute of \a list, in list order, reading message once.
-	/// Each element is what read() returns for its attribute.
-	template <typename... Attribute>
-		requires usable_with<attribute_list<Attribute...>, protocol_type>
-	[[nodiscard]] attribute_values<attribute_list<Attribute...>{}> read (
-		attribute_list<Attribute...> list) const noexcept
-	{
-		return __reader::read_list(
-			list,
-			message(),
-			wire_attributes(),
-			std::make_index_sequence<sizeof...(Attribute)>{}
-		);
-	}
-
-	/// Return comprehension-required attribute types present in message but not listed in given list, each
-	/// once, in message order. Types beyond attribute_type_list::capacity are dropped.
-	template <typename... Attribute>
-		requires usable_with<attribute_list<Attribute...>, protocol_type>
-	[[nodiscard]] attribute_type_list unknown (attribute_list<Attribute...>) const noexcept
-	{
-		attribute_type_list types;
-		for (const auto attribute: wire_attributes())
-		{
-			if (types.size() == attribute_type_list::capacity)
-			{
-				break;
-			}
-			if (__wire::comprehension_required(attribute.type)
-				&& !__attribute_list::contains<Attribute...>(attribute.type)
-				&& std::ranges::find(types, attribute.type) == types.end())
-			{
-				types.push_back(attribute.type);
-			}
-		}
-		return types;
-	}
-
-	/// Return algorithm of message integrity attribute. For STUN and TURN, MESSAGE-INTEGRITY counts only as first
-	/// integrity attribute, and MESSAGE-INTEGRITY-SHA256 only as first one or directly following first
-	/// MESSAGE-INTEGRITY, when it is preferred.
-	[[nodiscard]] integrity_algorithm integrity () const noexcept
-	{
-		return protocol_type::integrity_type::algorithm(message(), attributes_end_);
-	}
-
-	/// Verify message integrity attribute with \a key. Fails with errc::integrity_missing if message has no
-	/// integrity attribute of \a key algorithm that counts as described in integrity(), and with
-	/// errc::integrity_mismatch if its value differs.
-	template <typename P>
-		requires std::derived_from<protocol_type, P>
-	[[nodiscard]] pal::result<void> verify (integrity_key<P> &key) const noexcept
-	{
-		return protocol_type::integrity_type::verify(key.hmac_, message(), attributes_end_);
-	}
-
-	/// Return writer of success response built over this request, in whole buffer given to parse: message type
-	/// is replaced and attributes are dropped; Magic Cookie and transaction ID stay. Afterwards parsed_message,
-	/// every reader of this message and every attribute value read from it are dead; only references returned
-	/// by transaction_id() stay valid. For reader in \c std::optional, call as
-	/// \c std::move(*request).to_success().
-	[[nodiscard]] __reader::response_writer<Message, message_class::success> to_success () && noexcept
-		requires(__method::class_of<Message> == message_class::request
-			&& __method::has(Message::classes, message_class::success))
-	{
-		return __reader::response_writer<Message, message_class::success>{buffer_};
-	}
-
-	/// As to_success(), for error response with ERROR-CODE \a error as first attribute. Reason of \a error must
-	/// not refer to bytes of the buffer, and its code must be in range 300 to 699. finish() fails with
-	/// errc::unexpected_attribute_length if reason is too long for protocol, and with errc::buffer_too_small
-	/// if ERROR-CODE does not fit.
-	[[nodiscard]] __reader::response_writer<Message, message_class::error> to_error (
-		const protocol_error &error) && noexcept
-		requires(__method::class_of<Message> == message_class::request
-			&& __method::has(Message::classes, message_class::error))
-	{
-		return __reader::response_writer<Message, message_class::error>{buffer_}
-			.write(protocol_type::error_code, error);
-	}
-
-private:
-
-	std::span<std::byte> buffer_;
-	uint16_t attributes_end_;
-
-	basic_message_reader (std::span<std::byte> buffer, uint16_t attributes_end) noexcept
-		: buffer_{buffer}
-		, attributes_end_{attributes_end}
-	{
-	}
-
-	[[nodiscard]] std::span<const std::byte> message () const noexcept
-	{
-		return buffer_.first(__reader::message_size<protocol_type>(buffer_));
-	}
-
-	template <typename>
-	friend class parsed_message;
-};
-
-/// Reader of message that \a Entity denotes: message, or method with single initiating class
-template <auto Entity>
-using message_reader = basic_message_reader<message_of<decltype(Entity)>>;
-
-/// Validated \a Protocol message of yet unknown type. Created by \c Protocol::parse().
-template <typename Protocol>
-class parsed_message
-{
-public:
-
-	/// Protocol the message was parsed as
-	using protocol_type = Protocol;
 
 	/// Return message size in bytes, header included
 	[[nodiscard]] size_t size () const noexcept
@@ -427,16 +381,193 @@ public:
 		return __reader::transaction_id<Protocol>(buffer_);
 	}
 
-	/// Return reader of message \a M if this is one, otherwise \c std::nullopt
-	template <message M>
-		requires usable_with<M, Protocol>
-	[[nodiscard]] std::optional<basic_message_reader<message_of<M>>> as (M) const noexcept
+	/// Return message attributes as they appear in message, in message order. Attributes end at first integrity
+	/// attribute or FINGERPRINT: these and anything following them are not returned, here or by other readers
+	/// of attributes.
+	[[nodiscard]] std::ranges::subrange<wire_attribute_iterator> wire_attributes () const noexcept
 	{
-		if (type() == message_of<M>::type)
+		const std::span<const std::byte> attributes = buffer_.first(Protocol::header_size + attributes_end_)
+			.subspan(__wire::attributes_offset<Protocol>);
+		return {wire_attribute_iterator{attributes}, wire_attribute_iterator{attributes.last(0)}};
+	}
+
+	/// Return value of first occurrence of given attribute in message. Fails with errc::attribute_not_found
+	/// if there is none, and with errc::unexpected_attribute_length or errc::unexpected_attribute_value if it
+	/// is malformed.
+	template <typename P, attribute_value V, uint16_t Type>
+		requires usable_with<attribute_type<P, V, Type>, Protocol>
+	[[nodiscard]] pal::result<typename V::native_type> read (attribute_type<P, V, Type>) const noexcept
+	{
+		for (const auto attribute: wire_attributes())
 		{
-			return basic_message_reader<message_of<M>>{buffer_, attributes_end_};
+			if (attribute.type == Type)
+			{
+				return __reader::read_value<V>(message(), attribute.value);
+			}
 		}
-		return std::nullopt;
+		return make_unexpected(errc::attribute_not_found);
+	}
+
+	/// Return value of first occurrence of \a attribute in message, or \a fallback if there is none. Fails
+	/// with errc::unexpected_attribute_length or errc::unexpected_attribute_value if the attribute is
+	/// malformed. Not available for attribute without value (flag): use read() to test its presence.
+	template <typename P, attribute_value V, uint16_t Type>
+		requires usable_with<attribute_type<P, V, Type>, Protocol>
+			&& (!std::is_empty_v<typename V::native_type>)
+	[[nodiscard]] pal::result<typename V::native_type> read_or (
+		attribute_type<P, V, Type> attribute,
+		const typename V::native_type &fallback) const noexcept
+	{
+		auto value = read(attribute);
+		if (!value && value.error() == errc::attribute_not_found)
+		{
+			return fallback;
+		}
+		return value;
+	}
+
+	/// Not available: value of attribute refers to bytes it does not own, \a fallback temporary would be
+	/// destroyed while returned value still refers to it.
+	template <typename P, attribute_value V, uint16_t Type, typename Fallback>
+		requires usable_with<attribute_type<P, V, Type>, Protocol>
+			&& __attribute_value::dangling_fallback<typename V::native_type, Fallback>
+	pal::result<typename V::native_type> read_or (attribute_type<P, V, Type>, Fallback &&fallback) const = delete;
+
+	/// Return range of values of every occurrence of given attribute in message, in message order. Each
+	/// element is result of reading one occurrence: value, or errc::unexpected_attribute_length or
+	/// errc::unexpected_attribute_value if that occurrence is malformed.
+	template <typename P, attribute_value V, uint16_t Type>
+		requires usable_with<attribute_type<P, V, Type>, Protocol>
+	[[nodiscard]] attribute_value_range<attribute<P, V, Type>> read_each (
+		attribute_type<P, V, Type>) const noexcept
+	{
+		using iterator = attribute_value_iterator<attribute<P, V, Type>>;
+		const auto attributes = wire_attributes();
+		return {
+			iterator{attributes, message()},
+			iterator{{attributes.end(), attributes.end()}, message()},
+		};
+	}
+
+	/// Return values of first occurrence of each attribute of \a list, in list order, reading message once.
+	/// Each element is what read() returns for its attribute.
+	template <typename... Attribute>
+		requires usable_with<attribute_list<Attribute...>, Protocol>
+	[[nodiscard]] attribute_values<attribute_list<Attribute...>{}> read (
+		attribute_list<Attribute...> list) const noexcept
+	{
+		return __reader::read_list(
+			list,
+			message(),
+			wire_attributes(),
+			std::make_index_sequence<sizeof...(Attribute)>{}
+		);
+	}
+
+	/// Return \a Content read from message in one pass. Each field takes:
+	/// - required, optional: first occurrence of its attribute
+	/// - flag: presence of its attribute
+	/// - repeated: every occurrence of its attribute, in message order
+	///
+	/// Fails, in this precedence, with:
+	/// - errc::unexpected_attribute_length or errc::unexpected_attribute_value: first malformed occurrence read
+	/// - errc::too_many_attributes: repeated field's attribute occurs more often than the field holds
+	/// - errc::attribute_not_found: required field's attribute is absent
+	template <message_content Content>
+		requires __message_content::usable<Content, Protocol>
+	[[nodiscard]] pal::result<Content> read () const noexcept
+	{
+		return __reader::read_content<Content>(
+			message(),
+			wire_attributes(),
+			__message_content::fields<Content>{},
+			std::make_index_sequence<__message_content::field_count<Content>()>{}
+		);
+	}
+
+	/// Turn request into writer of its response, in place, with attributes of \a content written. \a content is
+	/// success or failure of a method, which sets class of response; the method is not checked against request.
+	/// Message type keeps method of request, with class bits replaced; transaction ID and Magic Cookie are kept.
+	///
+	/// Preconditions, not checked:
+	/// - message is a request
+	/// - \a content does not refer to bytes of the message
+	///
+	/// Request and everything read from it are invalid after the call, also if writer later fails. For a fallback
+	/// response, copy transaction_id() beforehand and start a message_writer with it and failure content of the
+	/// method, or, for standalone content, also copy type() and start with
+	/// <tt>Protocol::response_type<message_class::failure>(type)</tt>. Hold reader by value so that its later use
+	/// is reported as use after move.
+	template <message_content Content>
+		requires __message_content::usable<Content, Protocol>
+			&& __message_content::has_method_message<Content>
+			&& (__reader::success_content<Content> || __reader::failure_content<Content>)
+	[[nodiscard]] message_writer<Protocol> to_response (const Content &content) && noexcept
+	{
+		constexpr auto response_class = __reader::success_content<Content>
+			? message_class::success
+			: message_class::failure;
+		return start_response<response_class>(content);
+	}
+
+	/// As to_response(const Content &), for \a content without method base: response class is \a Class.
+	template <message_class Class, message_content Content>
+		requires (Class == message_class::success || Class == message_class::failure)
+			&& __message_content::usable<Content, Protocol>
+			&& (!__message_content::has_method_message<Content>)
+	[[nodiscard]] message_writer<Protocol> to_response (const Content &content) && noexcept
+	{
+		return start_response<Class>(content);
+	}
+
+	/// Return comprehension-required attribute types present in message but not listed in given list, each
+	/// once, in message order. Types beyond attribute_type_list::capacity are dropped.
+	template <typename... Attribute>
+		requires usable_with<attribute_list<Attribute...>, Protocol>
+	[[nodiscard]] attribute_type_list unknown (attribute_list<Attribute...>) const noexcept
+	{
+		return unknown_types(
+			[](uint16_t attribute_type) noexcept
+			{
+				return __attribute_list::contains<Attribute...>(attribute_type);
+			}
+		);
+	}
+
+	/// Return comprehension-required attribute types present in message but not attribute of any field of
+	/// \a Content, each once, in message order. Types beyond attribute_type_list::capacity are dropped. Fails to
+	/// compile if an attribute is field of more than one \a Content.
+	template <message_content... Content>
+		requires (sizeof...(Content) > 0)
+			&& (__message_content::usable<Content, Protocol> && ...)
+			&& __reader::distinct_field_types<Content...>
+	[[nodiscard]] attribute_type_list unknown () const noexcept
+	{
+		return unknown_types(
+			[](uint16_t attribute_type) noexcept
+			{
+				return std::ranges::find(__reader::field_types<Content...>, attribute_type)
+					!= __reader::field_types<Content...>.end();
+			}
+		);
+	}
+
+	/// Return algorithm of message integrity attribute. For STUN and TURN, MESSAGE-INTEGRITY counts only as first
+	/// integrity attribute, and MESSAGE-INTEGRITY-SHA256 only as first one or directly following first
+	/// MESSAGE-INTEGRITY, when it is preferred.
+	[[nodiscard]] integrity_algorithm integrity () const noexcept
+	{
+		return Protocol::integrity_type::algorithm(message(), attributes_end_);
+	}
+
+	/// Verify message integrity attribute with \a key. Fails with errc::integrity_missing if message has no
+	/// integrity attribute of \a key algorithm that counts as described in integrity(), and with
+	/// errc::integrity_mismatch if its value differs.
+	template <typename P>
+		requires std::derived_from<Protocol, P>
+	[[nodiscard]] pal::result<void> verify (integrity_key<P> &key) const noexcept
+	{
+		return Protocol::integrity_type::verify(key.hmac_, message(), attributes_end_);
 	}
 
 private:
@@ -444,10 +575,43 @@ private:
 	std::span<std::byte> buffer_;
 	uint16_t attributes_end_;
 
-	parsed_message (std::span<std::byte> buffer, uint16_t attributes_end) noexcept
+	message_reader (std::span<std::byte> buffer, uint16_t attributes_end) noexcept
 		: buffer_{buffer}
 		, attributes_end_{attributes_end}
 	{
+	}
+
+	[[nodiscard]] std::span<const std::byte> message () const noexcept
+	{
+		return buffer_.first(__reader::message_size<Protocol>(buffer_));
+	}
+
+	template <message_class Class, typename Content>
+	[[nodiscard]] message_writer<Protocol> start_response (const Content &content) const noexcept
+	{
+		message_writer<Protocol> writer{buffer_, Protocol::template response_type<Class>(type())};
+		writer.write_fields(content);
+		return writer;
+	}
+
+	template <typename Known>
+	[[nodiscard]] attribute_type_list unknown_types (Known known) const noexcept
+	{
+		attribute_type_list types;
+		for (const auto attribute: wire_attributes())
+		{
+			if (types.size() == attribute_type_list::capacity)
+			{
+				break;
+			}
+			if (__wire::comprehension_required(attribute.type)
+				&& !known(attribute.type)
+				&& std::ranges::find(types, attribute.type) == types.end())
+			{
+				types.push_back(attribute.type);
+			}
+		}
+		return types;
 	}
 
 	friend Protocol;

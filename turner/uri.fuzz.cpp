@@ -1,3 +1,4 @@
+#include <turner/fuzz.hpp>
 #include <turner/uri.hpp>
 #include <pal/fuzz.hpp>
 #include <pal/net/ip/address_v4.hpp>
@@ -6,24 +7,16 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <string>
 
 namespace
 {
 
 using turner::uri_view;
+using turner_fuzz::require;
 
 constexpr size_t max_input = 256;
 constexpr size_t build_header_size = 4;
-
-void require (bool condition)
-{
-	if (!condition)
-	{
-		std::abort();
-	}
-}
 
 uint8_t to_byte (char c)
 {

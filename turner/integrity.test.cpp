@@ -68,7 +68,6 @@ constexpr auto md5_key_bytes = turner_test::bytes("8493fbc53ba582fb4c044c456bdc4
 struct stun
 {
 	using protocol_type = turner::stun;
-	static constexpr auto message = turner::stun::binding.request;
 	static constexpr auto &sha1_message = integrity::stun_sha1;
 	static constexpr auto &sha256_message = integrity::stun_sha256;
 	static constexpr auto sha256_key_bytes = turner_test::bytes(
@@ -79,7 +78,6 @@ struct stun
 struct msturn
 {
 	using protocol_type = turner::msturn;
-	static constexpr auto message = turner::msturn::allocate;
 	static constexpr auto &sha1_message = integrity::msturn_sha1;
 	static constexpr auto &sha256_message = integrity::msturn_sha256;
 	static constexpr auto sha256_key_bytes = turner_test::bytes(
@@ -87,11 +85,11 @@ struct msturn
 	);
 };
 
-template <typename Protocol, auto Entity>
+template <typename Protocol>
 void check_verifies (std::span<const std::byte> message, typename Protocol::integrity_key &key)
 {
 	std::vector<std::byte> buffer;
-	const auto request = parse_as<Protocol, Entity>(message, buffer);
+	const auto request = parse_as<Protocol>(message, buffer);
 	CHECK(request.verify(key).has_value());
 }
 
@@ -102,11 +100,11 @@ TEMPLATE_TEST_CASE("integrity_key", "", stun, msturn)
 
 	const auto check_sha1 = [](key_type &key)
 	{
-		check_verifies<Protocol, TestType::message>(TestType::sha1_message, key);
+		check_verifies<Protocol>(TestType::sha1_message, key);
 	};
 	const auto check_sha256 = [](key_type &key)
 	{
-		check_verifies<Protocol, TestType::message>(TestType::sha256_message, key);
+		check_verifies<Protocol>(TestType::sha256_message, key);
 	};
 
 	SECTION("derived from credentials")
@@ -188,13 +186,13 @@ TEMPLATE_TEST_CASE("integrity_key", "", stun, msturn)
 		};
 
 		std::vector<std::byte> sha1_buffer;
-		const auto sha1_request = parse_as<Protocol, TestType::message>(TestType::sha1_message, sha1_buffer);
+		const auto sha1_request = parse_as<Protocol>(TestType::sha1_message, sha1_buffer);
 		auto sha1 = Protocol::sha1_key(credentials);
 		REQUIRE(sha1);
 		CHECK(sha1_request.verify(*sha1) == failed(turner::errc::integrity_mismatch));
 
 		std::vector<std::byte> sha256_buffer;
-		const auto sha256_request = parse_as<Protocol, TestType::message>(
+		const auto sha256_request = parse_as<Protocol>(
 			TestType::sha256_message,
 			sha256_buffer
 		);
@@ -217,18 +215,15 @@ TEMPLATE_TEST_CASE("integrity_key", "", stun, msturn)
 
 TEST_CASE("integrity_key/protocol specific")
 {
-	constexpr auto binding = turner::stun::binding.request;
-	constexpr auto allocate = turner::msturn::allocate;
-
 	SECTION("stun: rfc5769 short term credentials")
 	{
 		constexpr std::string_view password = "VOkJxbRl1RmTxUk/WvJxBt";
 		auto key = turner::stun::integrity_key::sha1(password);
 		REQUIRE(key);
 
-		check_verifies<turner::stun, binding>(turner_test::rfc5769::request, *key);
-		check_verifies<turner::stun, turner::stun::binding.success>(turner_test::rfc5769::ipv4_response, *key);
-		check_verifies<turner::stun, turner::stun::binding.success>(turner_test::rfc5769::ipv6_response, *key);
+		check_verifies<turner::stun>(turner_test::rfc5769::request, *key);
+		check_verifies<turner::stun>(turner_test::rfc5769::ipv4_response, *key);
+		check_verifies<turner::stun>(turner_test::rfc5769::ipv6_response, *key);
 	}
 
 	SECTION("stun: rfc5769 long term credentials")
@@ -240,7 +235,7 @@ TEST_CASE("integrity_key/protocol specific")
 			.password = "TheMatrIX",
 		});
 		REQUIRE(key);
-		check_verifies<turner::stun, binding>(turner_test::rfc5769::long_term_request, *key);
+		check_verifies<turner::stun>(turner_test::rfc5769::long_term_request, *key);
 	}
 
 	SECTION("stun: empty realm")
@@ -252,20 +247,20 @@ TEST_CASE("integrity_key/protocol specific")
 			.password = integrity::password,
 		});
 		REQUIRE(key);
-		check_verifies<turner::stun, binding>(integrity::stun_empty_realm, *key);
+		check_verifies<turner::stun>(integrity::stun_empty_realm, *key);
 	}
 
 	SECTION("stun: md5 key with sha256")
 	{
 		auto key = turner::stun::integrity_key::sha256(md5_key_bytes);
 		REQUIRE(key);
-		check_verifies<turner::stun, binding>(integrity::stun_md5_key_sha256, *key);
+		check_verifies<turner::stun>(integrity::stun_md5_key_sha256, *key);
 	}
 
 	SECTION("turn: stun key")
 	{
 		auto key = turner_test::sha1_key<turner::stun>();
-		check_verifies<turner::turn, turner::turn::allocate>(integrity::turn_allocate_sha1, key);
+		check_verifies<turner::turn>(integrity::turn_allocate_sha1, key);
 	}
 
 	SECTION("nonce is ignored unless used")
@@ -281,15 +276,15 @@ TEST_CASE("integrity_key/protocol specific")
 
 		auto stun_sha1 = turner::stun::sha1_key(credentials);
 		REQUIRE(stun_sha1);
-		check_verifies<turner::stun, binding>(integrity::stun_sha1, *stun_sha1);
+		check_verifies<turner::stun>(integrity::stun_sha1, *stun_sha1);
 
 		auto stun_sha256 = turner::stun::sha256_key(credentials);
 		REQUIRE(stun_sha256);
-		check_verifies<turner::stun, binding>(integrity::stun_sha256, *stun_sha256);
+		check_verifies<turner::stun>(integrity::stun_sha256, *stun_sha256);
 
 		auto msturn_sha1 = turner::msturn::sha1_key(credentials);
 		REQUIRE(msturn_sha1);
-		check_verifies<turner::msturn, allocate>(integrity::msturn_sha1, *msturn_sha1);
+		check_verifies<turner::msturn>(integrity::msturn_sha1, *msturn_sha1);
 	}
 
 	SECTION("msturn: realm attribute keeps quotes, key uses realm without them")
@@ -299,7 +294,7 @@ TEST_CASE("integrity_key/protocol specific")
 			std::span<const std::byte>{integrity::msturn_sha256}
 		);
 		std::vector<std::byte> buffer;
-		const auto request = parse_as<turner::msturn, allocate>(message, buffer);
+		const auto request = parse_as<turner::msturn>(message, buffer);
 		CHECK(request.read(turner::msturn::realm) == integrity::quoted_realm);
 
 		auto sha1 = turner_test::sha1_key<turner::msturn>();
@@ -318,13 +313,13 @@ TEST_CASE("integrity_key/protocol specific")
 			.password = integrity::password,
 		});
 		REQUIRE(key);
-		check_verifies<turner::msturn, allocate>(integrity::msturn_long_nonce, *key);
+		check_verifies<turner::msturn>(integrity::msturn_long_nonce, *key);
 	}
 
 	SECTION("msturn: sha256_key depends on nonce")
 	{
 		std::vector<std::byte> buffer;
-		const auto request = parse_as<turner::msturn, allocate>(integrity::msturn_sha256, buffer);
+		const auto request = parse_as<turner::msturn>(integrity::msturn_sha256, buffer);
 		auto key = turner::msturn::sha256_key({
 			.username = integrity::username,
 			.realm = integrity::realm,
