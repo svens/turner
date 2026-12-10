@@ -30,12 +30,8 @@
 namespace turner
 {
 
-namespace __dispatcher
-{
-
-struct access;
-
-} // namespace __dispatcher
+template <typename Protocol, typename... H>
+class message_dispatcher;
 
 namespace __reader
 {
@@ -642,7 +638,9 @@ private:
 	}
 
 	friend Protocol;
-	friend struct __dispatcher::access;
+
+	template <typename, typename...>
+	friend class message_dispatcher;
 };
 
 } // namespace turner
