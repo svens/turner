@@ -15,7 +15,10 @@
 #include <chrono>
 #include <concepts>
 #include <cstddef>
+#include <functional>
+#include <memory>
 #include <span>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -235,6 +238,205 @@ static_assert(can_fail<received<turner::turn, turner::stun::binding::request>, t
 static_assert(!receivable<turner::stun, turner::turn::allocate::request>);
 static_assert(!receivable<turner::stun, turner::stun::credentials>);
 
+template <typename Dispatcher, typename Message, typename F>
+concept can_register = requires(Dispatcher &&dispatcher, F &&callable)
+{
+	std::move(dispatcher).template on<Message>(std::forward<F>(callable));
+};
+
+template <typename Dispatcher, typename Message, typename F>
+concept can_register_lvalue = requires(Dispatcher &dispatcher, F &&callable)
+{
+	dispatcher.template on<Message>(std::forward<F>(callable));
+};
+
+struct allocate_handler
+{
+	void operator() (allocate_request) const noexcept
+	{
+	}
+};
+
+struct refresh_handler
+{
+	void operator() (received<turner::turn, turner::turn::refresh::request>) const noexcept
+	{
+	}
+};
+
+struct mutable_handler
+{
+	int calls = 0;
+
+	void operator() (allocate_request) noexcept
+	{
+		++calls;
+	}
+};
+
+struct move_only_handler
+{
+	std::unique_ptr<int> state;
+
+	void operator() (allocate_request) const noexcept
+	{
+	}
+};
+
+struct throwing_copy_handler
+{
+	throwing_copy_handler () = default;
+	throwing_copy_handler (const throwing_copy_handler &) noexcept(false);
+
+	void operator() (allocate_request) const noexcept
+	{
+	}
+};
+
+struct throwing_move_handler
+{
+	throwing_move_handler () = default;
+	throwing_move_handler (const throwing_move_handler &) noexcept = default;
+	throwing_move_handler (throwing_move_handler &&) noexcept(false);
+
+	void operator() (allocate_request) const noexcept
+	{
+	}
+};
+
+struct throwing_copy_nothrow_move_handler
+{
+	throwing_copy_nothrow_move_handler () = default;
+	throwing_copy_nothrow_move_handler (const throwing_copy_nothrow_move_handler &) noexcept(false);
+	throwing_copy_nothrow_move_handler (throwing_copy_nothrow_move_handler &&) noexcept = default;
+
+	void operator() (allocate_request) const noexcept
+	{
+	}
+};
+
+struct bound_target
+{
+	template <typename Received>
+	void on (Received) const noexcept
+	{
+	}
+};
+
+constexpr auto generic_handler = [](auto) noexcept
+{
+};
+
+using allocate_function = void (allocate_request) noexcept;
+
+using turn_dispatcher = turner::message_dispatcher<turner::turn>;
+using allocate_dispatcher = decltype(
+	std::declval<turn_dispatcher>().on<turner::turn::allocate::request>(allocate_handler{})
+);
+using bound_allocate = decltype(
+	std::bind_front(&bound_target::on<allocate_request>, std::declval<const bound_target *>())
+);
+
+static_assert(std::is_nothrow_default_constructible_v<turn_dispatcher>);
+static_assert(!std::same_as<allocate_dispatcher, turn_dispatcher>);
+static_assert(!std::is_default_constructible_v<allocate_dispatcher>);
+static_assert(std::is_nothrow_move_constructible_v<allocate_dispatcher>);
+static_assert(noexcept(std::declval<turn_dispatcher>().on<turner::turn::allocate::request>(allocate_handler{})));
+
+static_assert(can_register<turn_dispatcher, turner::turn::allocate::request, allocate_handler>);
+static_assert(can_register<allocate_dispatcher, turner::turn::refresh::request, refresh_handler>);
+static_assert(!can_register_lvalue<turn_dispatcher, turner::turn::allocate::request, allocate_handler>);
+
+struct binding_alias: turner::method<turner::stun, 0x001, binding_alias>
+{
+	struct request: request_type
+	{
+	};
+};
+
+struct msturn_shared_type: turner::method<turner::msturn, 0x021, msturn_shared_type>
+{
+	struct request: request_type
+	{
+	};
+
+	struct failure: failure_type
+	{
+		turner::required<turner::msturn::error_code> error_code;
+	};
+
+	struct indication: indication_type
+	{
+	};
+};
+
+using binding_dispatcher = decltype(
+	std::declval<turner::message_dispatcher<turner::stun>>().on<turner::stun::binding::request>(generic_handler)
+);
+using msturn_failure_dispatcher = decltype(
+	std::declval<turner::message_dispatcher<turner::msturn>>().on<msturn_shared_type::failure>(generic_handler)
+);
+using hiding_dispatcher = decltype(
+	std::declval<turner::message_dispatcher<turner::stun>>().on<hiding_method::request>(generic_handler)
+);
+
+static_assert(!can_register<allocate_dispatcher, turner::turn::allocate::request, allocate_handler>);
+static_assert(!can_register<allocate_dispatcher, slim_allocate, decltype(generic_handler)>);
+static_assert(!can_register<binding_dispatcher, binding_alias::request, decltype(generic_handler)>);
+static_assert(can_register<binding_dispatcher, turner::stun::binding::success, decltype(generic_handler)>);
+static_assert(!can_register<msturn_failure_dispatcher, msturn_shared_type::indication, decltype(generic_handler)>);
+static_assert(!can_register<hiding_dispatcher, hiding_method::request, decltype(generic_handler)>);
+static_assert(can_register<hiding_dispatcher, hiding_method::success, decltype(generic_handler)>);
+
+static_assert(can_register<turn_dispatcher, turner::stun::binding::request, decltype(generic_handler)>);
+static_assert(!can_register<
+	turner::message_dispatcher<turner::stun>,
+	turner::turn::allocate::request,
+	decltype(generic_handler)
+>);
+static_assert(!can_register<
+	turner::message_dispatcher<turner::stun>,
+	turner::stun::credentials,
+	decltype(generic_handler)
+>);
+
+static_assert(can_register<turn_dispatcher, turner::turn::allocate::request, decltype(generic_handler)>);
+static_assert(can_register<turn_dispatcher, turner::turn::allocate::request, bound_allocate>);
+static_assert(can_register<turn_dispatcher, turner::turn::allocate::request, move_only_handler>);
+static_assert(can_register<turn_dispatcher, turner::turn::allocate::request, allocate_handler &>);
+static_assert(can_register<turn_dispatcher, turner::turn::allocate::request, const allocate_handler &>);
+static_assert(can_register<turn_dispatcher, turner::turn::allocate::request, allocate_function &>);
+static_assert(can_register<turn_dispatcher, turner::turn::allocate::request, allocate_function *>);
+static_assert(!can_register<turn_dispatcher, turner::turn::allocate::request, refresh_handler>);
+static_assert(!can_register<
+	turn_dispatcher,
+	turner::turn::allocate::request,
+	decltype(&allocate_request::reader)
+>);
+static_assert(!can_register<turn_dispatcher, turner::turn::allocate::request, mutable_handler>);
+static_assert(!can_register<turn_dispatcher, turner::turn::allocate::request, throwing_copy_handler &>);
+static_assert(!can_register<turn_dispatcher, turner::turn::allocate::request, throwing_move_handler &>);
+static_assert(can_register<turn_dispatcher, turner::turn::allocate::request, throwing_copy_nothrow_move_handler>);
+static_assert(!can_register<
+	turn_dispatcher,
+	turner::turn::allocate::request,
+	throwing_copy_nothrow_move_handler &
+>);
+static_assert(!can_register<turn_dispatcher, turner::turn::allocate, decltype(generic_handler)>);
+
+using allocate_refresh_dispatcher = decltype(
+	std::declval<allocate_dispatcher>().on<turner::turn::refresh::request>(refresh_handler{})
+);
+
+static_assert(!can_register<allocate_refresh_dispatcher, turner::turn::allocate::request, allocate_handler>);
+static_assert(!can_register<allocate_refresh_dispatcher, turner::turn::refresh::request, refresh_handler>);
+
+template <typename Message, typename Dispatcher, typename F>
+auto add_handler (Dispatcher dispatcher, F callable)
+{
+	return std::move(dispatcher).template on<Message>(std::move(callable));
+}
+
 struct stun
 {
 	using protocol_type = turner::stun;
@@ -367,6 +569,26 @@ TEMPLATE_TEST_CASE("dispatcher", "", stun, turn, msturn)
 			REQUIRE(failure);
 			CHECK(failure->error_code == turner::protocol_errc::bad_request);
 		}
+	}
+
+	SECTION("builder")
+	{
+		const bound_target target;
+		auto state = std::make_unique<int>(0);
+
+		auto chained = turner::message_dispatcher<Protocol>{}
+			.template on<typename method::request>([&target](auto) noexcept
+			{
+				std::ignore = target;
+			})
+			.template on<typename method::success>([state = std::move(state)](auto) noexcept
+			{
+			});
+
+		std::ignore = add_handler<typename method::failure>(
+			std::move(chained),
+			std::bind_front(&bound_target::template on<received<Protocol, typename method::failure>>, &target)
+		);
 	}
 }
 

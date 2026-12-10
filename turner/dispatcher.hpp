@@ -11,6 +11,8 @@
 #include <pal/result.hpp>
 #include <concepts>
 #include <expected>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 
 namespace turner
@@ -142,6 +144,76 @@ struct access
 	}
 };
 
+template <typename Message, typename F>
+struct handler
+{
+	using message_type = Message;
+
+	F callable;
+};
+
+template <typename Message, typename... H>
+constexpr bool registered = (
+	(__message_content::base_of<typename H::message_type>::type == __message_content::base_of<Message>::type)
+	|| ...
+);
+
 } // namespace __dispatcher
+
+/**
+ * Builder of message dispatch for \a Protocol: start with an empty <tt>message_dispatcher\<Protocol\>{}</tt>,
+ * register a callable per message with on(). \a H are the registered callables, added by on() only.
+ */
+template <typename Protocol, typename... H>
+class message_dispatcher
+{
+	template <typename Message, typename F>
+	using with = message_dispatcher<Protocol, H..., __dispatcher::handler<Message, std::decay_t<F>>>;
+
+public:
+
+	/// Construct dispatcher with no callables
+	message_dispatcher () noexcept
+		requires (sizeof...(H) == 0)
+	= default;
+
+	/// Return dispatcher that also calls \a callable with received<Protocol, Message> for \a Message. Fails to
+	/// compile if \a Message is not readable as message of \a Protocol, if a message of the same message type is
+	/// registered already, if \a callable is not callable as const with received<Protocol, Message>, or if
+	/// constructing or moving \a callable may throw.
+	template <typename Message, typename F>
+		requires requires
+			{
+				typename received<Protocol, Message>;
+			}
+			&& requires(const std::decay_t<F> &f, received<Protocol, Message> r)
+			{
+				f(std::move(r));
+			}
+			&& std::is_nothrow_constructible_v<std::decay_t<F>, F>
+			&& std::is_nothrow_move_constructible_v<std::decay_t<F>>
+			&& (!__dispatcher::registered<Message, H...>)
+	[[nodiscard]] with<Message, F> on (F &&callable) && noexcept
+	{
+		return with<Message, F>{
+			std::in_place,
+			std::move(std::get<H>(handlers_))...,
+			std::forward<F>(callable)
+		};
+	}
+
+private:
+
+	std::tuple<H...> handlers_;
+
+	template <typename... T>
+	explicit message_dispatcher (std::in_place_t, T &&...handlers) noexcept
+		: handlers_{std::forward<T>(handlers)...}
+	{
+	}
+
+	template <typename, typename...>
+	friend class message_dispatcher;
+};
 
 } // namespace turner

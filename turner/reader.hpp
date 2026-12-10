@@ -102,7 +102,7 @@ template <typename... Attribute, typename Attributes, size_t... I>
 			}
 			return true;
 		};
-		static_cast<void>((read_first.template operator()<I, Attribute>() || ...));
+		std::ignore = (read_first.template operator()<I, Attribute>() || ...);
 		if (remaining == 0)
 		{
 			break;
@@ -200,9 +200,7 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 							break;
 						}
 					}
-					static_cast<void>(
-						(read_field<I>(field, found, attribute, message, status) || ...)
-					);
+					std::ignore = (read_field<I>(field, found, attribute, message, status) || ...);
 					if (!status && status.error() != errc::too_many_attributes)
 					{
 						return status;
