@@ -344,6 +344,7 @@ struct stun
 	struct binding;
 	struct credentials;
 	struct challenge;
+	struct error;
 	struct error_details;
 
 	/// Type of \ref fingerprint
@@ -469,6 +470,14 @@ struct stun::challenge
 
 	/// NONCE
 	required<stun::nonce> nonce;
+};
+
+/// Error code of error response without method failure content, as unhandled_request::to_failure() writes
+/// \see https://datatracker.ietf.org/doc/html/rfc8489#section-6.3.4
+struct stun::error
+{
+	/// ERROR-CODE
+	required<stun::error_code> error_code;
 };
 
 /// Optional attributes of error response, by error code

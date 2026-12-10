@@ -11,6 +11,7 @@
 #include <pal/result.hpp>
 #include <concepts>
 #include <expected>
+#include <system_error>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -123,11 +124,67 @@ private:
 	friend struct __dispatcher::access;
 };
 
+/**
+ * Request of \a Protocol that no callable registered with message_dispatcher::on() handled, with the message
+ * reader. Move-only.
+ */
+template <typename Protocol>
+class unhandled_request
+{
+public:
+
+	/// Protocol the message was parsed as
+	using protocol_type = Protocol;
+
+	/// Not available: move-only
+	unhandled_request (const unhandled_request &) = delete;
+
+	/// Not available: move-only
+	unhandled_request &operator= (const unhandled_request &) = delete;
+
+	/// Move-construct
+	unhandled_request (unhandled_request &&) noexcept = default;
+
+	/// Move-assign
+	unhandled_request &operator= (unhandled_request &&) noexcept = default;
+
+	/// Return reader of the message
+	[[nodiscard]] const message_reader<Protocol> &reader () const noexcept
+	{
+		return reader_;
+	}
+
+	/// Turn request into writer of its failure response with attributes of \a content written, as
+	/// message_reader::to_response(); its preconditions apply. Further attributes are appended with
+	/// message_writer::write(). Unhandled request and everything read from it are invalid after the call.
+	[[nodiscard]] message_writer<Protocol> to_failure (const typename Protocol::error &content) && noexcept
+	{
+		return std::move(reader_).template to_response<message_class::failure>(content);
+	}
+
+private:
+
+	message_reader<Protocol> reader_;
+
+	explicit unhandled_request (message_reader<Protocol> reader) noexcept
+		: reader_{reader}
+	{
+	}
+
+	friend struct __dispatcher::access;
+};
+
 namespace __dispatcher
 {
 
 struct access
 {
+	template <typename Protocol>
+	[[nodiscard]] static unhandled_request<Protocol> unhandled (message_reader<Protocol> reader) noexcept
+	{
+		return unhandled_request<Protocol>{reader};
+	}
+
 	template <typename Message, typename Protocol>
 	[[nodiscard]] static pal::result<received<Protocol, Message>> read (message_reader<Protocol> reader) noexcept
 	{
@@ -144,25 +201,39 @@ struct access
 	}
 };
 
+struct unhandled_request_tag;
+struct unhandled_other_tag;
+
+template <typename Message>
+constexpr int key = __message_content::base_of<Message>::type;
+
+template <>
+inline constexpr int key<unhandled_request_tag> = -1;
+
+template <>
+inline constexpr int key<unhandled_other_tag> = -2;
+
 template <typename Message, typename F>
 struct handler
 {
-	using message_type = Message;
+	static constexpr int key = __dispatcher::key<Message>;
 
 	F callable;
 };
 
 template <typename Message, typename... H>
-constexpr bool registered = (
-	(__message_content::base_of<typename H::message_type>::type == __message_content::base_of<Message>::type)
-	|| ...
-);
+constexpr bool registered = ((H::key == key<Message>) || ...);
+
+template <typename F>
+concept storable = std::is_nothrow_constructible_v<std::decay_t<F>, F>
+	&& std::is_nothrow_move_constructible_v<std::decay_t<F>>;
 
 } // namespace __dispatcher
 
 /**
  * Builder of message dispatch for \a Protocol: start with an empty <tt>message_dispatcher\<Protocol\>{}</tt>,
- * register a callable per message with on(). \a H are the registered callables, added by on() only.
+ * register a callable per message with on(), and catch-all callables with on_unhandled_request() and
+ * on_unhandled_other(). \a H are the registered callables, added by these functions only.
  */
 template <typename Protocol, typename... H>
 class message_dispatcher
@@ -190,12 +261,52 @@ public:
 			{
 				f(std::move(r));
 			}
-			&& std::is_nothrow_constructible_v<std::decay_t<F>, F>
-			&& std::is_nothrow_move_constructible_v<std::decay_t<F>>
+			&& __dispatcher::storable<F>
 			&& (!__dispatcher::registered<Message, H...>)
 	[[nodiscard]] with<Message, F> on (F &&callable) && noexcept
 	{
 		return with<Message, F>{
+			std::in_place,
+			std::move(std::get<H>(handlers_))...,
+			std::forward<F>(callable)
+		};
+	}
+
+	/// Return dispatcher that also calls \a callable with unhandled_request<Protocol> and the error for a request
+	/// no on() callable handled: its message type is not registered or reading its content failed. Fails to
+	/// compile if registered already, if \a callable is not callable as const with unhandled_request<Protocol> and
+	/// \c std::error_code, or if constructing or moving \a callable may throw.
+	template <typename F>
+		requires requires(const std::decay_t<F> &f, unhandled_request<Protocol> r, std::error_code error)
+			{
+				f(std::move(r), error);
+			}
+			&& __dispatcher::storable<F>
+			&& (!__dispatcher::registered<__dispatcher::unhandled_request_tag, H...>)
+	[[nodiscard]] with<__dispatcher::unhandled_request_tag, F> on_unhandled_request (F &&callable) && noexcept
+	{
+		return with<__dispatcher::unhandled_request_tag, F>{
+			std::in_place,
+			std::move(std::get<H>(handlers_))...,
+			std::forward<F>(callable)
+		};
+	}
+
+	/// Return dispatcher that also calls \a callable with the message reader and the error for a message other than
+	/// request that no on() callable handled: its message type is not registered or reading its content failed.
+	/// Fails to compile if registered already, if \a callable is not callable as const with
+	/// <tt>const message_reader\<Protocol\> &</tt> and \c std::error_code, or if constructing or moving
+	/// \a callable may throw.
+	template <typename F>
+		requires requires(const std::decay_t<F> &f, const message_reader<Protocol> &r, std::error_code error)
+			{
+				f(r, error);
+			}
+			&& __dispatcher::storable<F>
+			&& (!__dispatcher::registered<__dispatcher::unhandled_other_tag, H...>)
+	[[nodiscard]] with<__dispatcher::unhandled_other_tag, F> on_unhandled_other (F &&callable) && noexcept
+	{
+		return with<__dispatcher::unhandled_other_tag, F>{
 			std::in_place,
 			std::move(std::get<H>(handlers_))...,
 			std::forward<F>(callable)

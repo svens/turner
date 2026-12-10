@@ -112,10 +112,12 @@ static_assert(!startable<turner::turn, msturn::data_indication::indication>);
 
 static_assert(appendable<msturn, msturn::credentials>);
 static_assert(appendable<msturn, msturn::challenge>);
+static_assert(appendable<msturn, msturn::error>);
 static_assert(appendable<msturn, msturn::error_details>);
 static_assert(appendable<msturn, msturn::diagnostics>);
 static_assert(!appendable<turner::stun, msturn::credentials>);
 static_assert(!appendable<turner::turn, msturn::error_details>);
+static_assert(!appendable<msturn, turner::stun::error>);
 static_assert(!appendable<msturn, turner::stun::credentials>);
 
 static_assert(msturn::allocate::request::type == 0x0003);

@@ -445,6 +445,7 @@ struct msturn
 	struct set_active_destination;
 	struct credentials;
 	struct challenge;
+	struct error;
 	struct error_details;
 	struct diagnostics;
 
@@ -858,6 +859,16 @@ struct msturn::challenge
 
 	/// Nonce
 	required<msturn::nonce> nonce;
+};
+
+/**
+ * Error code of error response without method failure content, as unhandled_request::to_failure() writes
+ * \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn section 3.3.5.1
+ */
+struct msturn::error
+{
+	/// Error Code
+	required<msturn::error_code> error_code;
 };
 
 /**
