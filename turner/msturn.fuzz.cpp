@@ -129,6 +129,16 @@ void read_msturn_message (const turner::message_reader<msturn> &parsed, std::spa
 		msturn::error_details,
 		msturn::diagnostics
 	>(parsed, message);
+	turner_fuzz::check_dispatch<
+		msturn::allocate::request,
+		msturn::allocate::success,
+		msturn::allocate::failure,
+		msturn::send_request::request,
+		msturn::data_indication::indication,
+		msturn::set_active_destination::request,
+		msturn::set_active_destination::success,
+		msturn::set_active_destination::failure
+	>(parsed, message);
 	turner_fuzz::check_unknown<msturn::allocate::request, msturn::credentials, msturn::diagnostics>(parsed);
 	turner_fuzz::check_unknown<msturn::allocate::success, msturn::diagnostics>(parsed);
 	turner_fuzz::check_unknown<

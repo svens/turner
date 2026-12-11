@@ -96,6 +96,12 @@ void read_message (
 		stun::challenge,
 		stun::error_details
 	>(parsed, message);
+	turner_fuzz::check_dispatch<
+		stun::binding::request,
+		stun::binding::success,
+		stun::binding::failure,
+		stun::binding::indication
+	>(parsed, message);
 	turner_fuzz::check_unknown<stun::binding::request, stun::credentials>(parsed);
 	turner_fuzz::check_unknown<stun::binding::failure, stun::challenge, stun::error_details>(parsed);
 	turner_fuzz::check_unknown<stun::binding::success>(parsed);

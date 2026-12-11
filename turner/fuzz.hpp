@@ -8,6 +8,7 @@
 
 #include <turner/__wire.hpp>
 #include <turner/attribute.hpp>
+#include <turner/dispatcher.hpp>
 #include <turner/error.hpp>
 #include <turner/field.hpp>
 #include <turner/integrity.hpp>
@@ -635,6 +636,125 @@ void check_unknown (const turner::message_reader<Protocol> &reader)
 		}
 	}
 	require(std::ranges::equal(reader.template unknown<Content...>(), expected));
+}
+
+enum class dispatched
+{
+	none,
+	message,
+	unhandled_request,
+	unhandled_other,
+};
+
+template <typename Protocol>
+struct dispatch_state
+{
+	std::span<std::byte> buffer;
+	uint16_t type;
+	typename Protocol::transaction_id id;
+	dispatched called = dispatched::none;
+	std::error_code error{};
+};
+
+template <typename Protocol>
+void check_failure_response (
+	const dispatch_state<Protocol> &state,
+	const pal::result<std::span<const std::byte>> &response)
+{
+	require(response.has_value());
+	const auto parsed = Protocol::parse(state.buffer, response->size());
+	require(parsed.has_value());
+	require(parsed->type() == turner::__method::response_type<Protocol, turner::message_class::failure>(state.type));
+	require(parsed->transaction_id() == state.id);
+}
+
+template <typename First, typename... Rest, typename Dispatcher, typename F>
+auto on_each (Dispatcher dispatcher, const F &callable)
+{
+	auto next = std::move(dispatcher).template on<First>(callable);
+	if constexpr (sizeof...(Rest) == 0)
+	{
+		return next;
+	}
+	else
+	{
+		return on_each<Rest...>(std::move(next), callable);
+	}
+}
+
+template <typename... Message, typename Protocol>
+void check_dispatch (const turner::message_reader<Protocol> &reader, std::span<const std::byte> message)
+{
+	auto expected = dispatched::none;
+	auto expected_error = turner::make_error_code(turner::errc::unexpected_message_type);
+	const auto expect = [&]<typename M>()
+	{
+		if (reader.type() == M::type)
+		{
+			if (const auto content = reader.template read<M>())
+			{
+				expected = dispatched::message;
+			}
+			else
+			{
+				expected_error = content.error();
+			}
+		}
+	};
+	(expect.template operator()<Message>(), ...);
+	if (expected == dispatched::none)
+	{
+		expected = turner::__method::is_request<Protocol>(reader.type())
+			? dispatched::unhandled_request
+			: dispatched::unhandled_other;
+	}
+
+	auto buffer = copy_of(message, 64);
+	const auto parsed = valid(Protocol::parse(buffer, message.size()));
+	dispatch_state<Protocol> state{.buffer = buffer, .type = parsed.type(), .id = parsed.transaction_id()};
+
+	on_each<Message...>(turner::message_dispatcher<Protocol>{}, [&state](auto received)
+		{
+			using message_type = typename decltype(received)::message_type;
+			state.called = dispatched::message;
+			require(message_type::type == state.type);
+			const auto content = received.reader().template read<message_type>();
+			require(content.has_value());
+			for_each_field_pair(*received, *content, [](const auto &a, const auto &b)
+			{
+				require(same_field(a, b, [](const auto &x, const auto &y) { return same_value(x, y); }));
+			});
+			if constexpr (requires
+				{
+					std::move(received).to_failure({.error_code = turner::protocol_errc::bad_request});
+				})
+			{
+				check_failure_response(
+					state,
+					std::move(received).to_failure({.error_code = turner::protocol_errc::bad_request}).finish()
+				);
+			}
+		})
+		.on_unhandled_request([&state](auto request, const std::error_code &error)
+		{
+			state.called = dispatched::unhandled_request;
+			state.error = error;
+			require(request.reader().type() == state.type);
+			check_failure_response(
+				state,
+				std::move(request).to_failure({.error_code = turner::protocol_errc::bad_request}).finish()
+			);
+		})
+		.on_unhandled_other([&state](const auto &other, const std::error_code &error)
+		{
+			state.called = dispatched::unhandled_other;
+			state.error = error;
+			require(other.type() == state.type);
+		})
+		.dispatch(parsed);
+
+	require(state.called == expected);
+	require(expected == dispatched::message || state.error == expected_error);
 }
 
 } // namespace turner_fuzz
