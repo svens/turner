@@ -96,7 +96,11 @@ static_assert(!std::is_copy_constructible_v<allocate_request>);
 static_assert(!std::is_copy_assignable_v<allocate_request>);
 static_assert(std::is_nothrow_move_constructible_v<allocate_request>);
 static_assert(std::is_nothrow_move_assignable_v<allocate_request>);
-static_assert(!std::is_constructible_v<allocate_request, turner::message_reader<turner::turn>>);
+static_assert(!std::is_constructible_v<
+	allocate_request,
+	turner::message_reader<turner::turn>,
+	const turner::turn::allocate::request &
+>);
 
 static_assert(std::same_as<
 	decltype(std::declval<const allocate_request &>().operator->()),
@@ -783,6 +787,49 @@ static_assert(std::is_nothrow_move_constructible_v<mismatched_dispatcher>);
 static_assert(can_register<mismatched_dispatcher, turner::turn::refresh::request, decltype(long_handler)>);
 
 static_assert(nothrow_dispatch<int_dispatcher>);
+
+struct immovable_result
+{
+	immovable_result () = default;
+	immovable_result (immovable_result &&) = delete;
+};
+
+struct throwing_move_result
+{
+	throwing_move_result () = default;
+	throwing_move_result (throwing_move_result &&) noexcept(false);
+};
+
+constexpr auto immovable_handler = [](auto) noexcept
+{
+	return immovable_result{};
+};
+
+constexpr auto immovable_catch_all = [](auto, auto) noexcept
+{
+	return immovable_result{};
+};
+
+constexpr auto throwing_move_handler_result = [](auto) noexcept
+{
+	return throwing_move_result{};
+};
+
+constexpr auto throwing_move_catch_all = [](auto, auto) noexcept
+{
+	return throwing_move_result{};
+};
+
+static_assert(!can_dispatch<allocate_catch_all_dispatcher<
+	decltype(immovable_handler),
+	decltype(immovable_catch_all),
+	decltype(immovable_catch_all)
+>>);
+static_assert(!nothrow_dispatch<allocate_catch_all_dispatcher<
+	decltype(throwing_move_handler_result),
+	decltype(throwing_move_catch_all),
+	decltype(throwing_move_catch_all)
+>>);
 static_assert(!can_register_unhandled_request<turn_dispatcher, unhandled_request_mutable_error>);
 static_assert(!can_register_unhandled_request<turn_dispatcher, unhandled_request_rvalue_error>);
 static_assert(!can_register_unhandled_other<turn_dispatcher, unhandled_other_mutable_error>);

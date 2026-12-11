@@ -31,6 +31,13 @@ list(APPEND turner_test_sources
 	turner/test.hpp
 	turner/attribute.test.cpp
 	turner/dispatcher.test.cpp
+	turner/dispatcher.bench.hpp
+	turner/dispatcher.msturn.bench.cpp
+	turner/dispatcher.msturn.switch.bench.cpp
+	turner/dispatcher.stun.bench.cpp
+	turner/dispatcher.stun.switch.bench.cpp
+	turner/dispatcher.turn.bench.cpp
+	turner/dispatcher.turn.switch.bench.cpp
 	turner/error.test.cpp
 	turner/field.test.cpp
 	turner/integrity.test.cpp

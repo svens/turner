@@ -6,14 +6,18 @@
  * \internal
  */
 
+#include <turner/error.hpp>
 #include <turner/integrity.hpp>
+#include <turner/method.hpp>
 #include <turner/reader.hpp>
 #include <turner/test.hpp>
+#include <turner/writer.hpp>
 #include <pal/result.hpp>
 #include <catch2/benchmark/catch_optimizer.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <span>
+#include <system_error>
 #include <vector>
 
 namespace turner_bench
@@ -63,5 +67,73 @@ struct contents
 		(Catch::Benchmark::deoptimize_value(message.template read<Content>()), ...);
 	}
 };
+
+enum class tag
+{
+	binding,
+	binding_indication,
+	binding_success,
+	allocate,
+	refresh,
+	create_permission,
+	channel_bind,
+	send_indication,
+	send_request,
+	set_active_destination,
+	data_indication,
+	unregistered_request,
+	failed_request,
+	unregistered_other,
+	failed_other,
+};
+
+template <typename Content>
+tag handled (const Content &content, tag result) noexcept
+{
+	Catch::Benchmark::deoptimize_value(&content);
+	return result;
+}
+
+inline tag unhandled (std::error_code error, tag unregistered, tag failed) noexcept
+{
+	Catch::Benchmark::deoptimize_value(error.value());
+	return error == turner::errc::unexpected_message_type ? unregistered : failed;
+}
+
+template <typename Content, typename Server, typename Protocol, typename F>
+tag read_and_call (const turner::message_reader<Protocol> &message, F handler) noexcept
+{
+	const auto content = message.template read<Content>();
+	if (!content)
+	{
+		if constexpr (turner::__method::is_request<Protocol>(Content::type))
+		{
+			return Server::handle_unhandled_request()(message, content.error());
+		}
+		else
+		{
+			return Server::handle_unhandled_other()(message, content.error());
+		}
+	}
+	return handler(&*content);
+}
+
+template <typename Server, typename Protocol>
+tag unregistered (const turner::message_reader<Protocol> &message) noexcept
+{
+	const auto error = make_error_code(turner::errc::unexpected_message_type);
+	if (turner::__method::is_request<Protocol>(message.type()))
+	{
+		return Server::handle_unhandled_request()(message, error);
+	}
+	return Server::handle_unhandled_other()(message, error);
+}
+
+template <typename Protocol, typename Message>
+std::vector<std::byte> message_of (const typename Protocol::transaction_id &id, const Message &message)
+{
+	auto buffer = turner_test::make_buffer(2048);
+	return turner_bench::written(turner::message_writer<Protocol>{buffer, id, message}.finish());
+}
 
 } // namespace turner_bench

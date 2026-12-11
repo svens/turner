@@ -12,6 +12,8 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <system_error>
 #include <tuple>
 #include <type_traits>
@@ -24,7 +26,8 @@ template <typename Protocol, typename... H>
 class message_dispatcher;
 
 /**
- * \a Message read from validated \a Protocol message, with the message reader. Move-only.
+ * \a Message read from validated \a Protocol message, with the message reader. Move-only. Refers to content held by
+ * message_dispatcher::dispatch(), valid until the callable it is passed to returns.
  */
 template <typename Protocol, typename Message>
 	requires message_content<Message>
@@ -58,13 +61,13 @@ public:
 	/// Return content, for member access
 	[[nodiscard]] const Message *operator-> () const noexcept
 	{
-		return &content_;
+		return content_;
 	}
 
 	/// Return content
 	[[nodiscard]] const Message &operator* () const noexcept
 	{
-		return content_;
+		return *content_;
 	}
 
 	/// Return reader of the message
@@ -110,11 +113,11 @@ public:
 private:
 
 	message_reader<Protocol> reader_;
-	Message content_;
+	const Message *content_;
 
-	explicit received (message_reader<Protocol> reader) noexcept
+	received (message_reader<Protocol> reader, const Message &content) noexcept
 		: reader_{reader}
-		, content_{__message_content::empty<Message>(__message_content::fields<Message>{})}
+		, content_{&content}
 	{
 	}
 
@@ -259,6 +262,9 @@ template <typename Protocol, typename First, typename... H>
 		typename invocation<Protocol, First>::result_type,
 		typename invocation<Protocol, H>::result_type
 	> && ...)
+	&& (std::is_void_v<typename invocation<Protocol, First>::result_type>
+		|| std::is_reference_v<typename invocation<Protocol, First>::result_type>
+		|| std::is_move_constructible_v<typename invocation<Protocol, First>::result_type>)
 struct result<Protocol, First, H...>
 {
 	using type = typename invocation<Protocol, First>::result_type;
@@ -280,6 +286,77 @@ struct result_or_void<Protocol, H...>
 	using type = typename result<Protocol, H...>::type;
 };
 
+template <typename F>
+struct deferred
+{
+	F &f;
+
+	operator std::invoke_result_t<F &> () const noexcept(std::is_nothrow_invocable_v<F &>)
+	{
+		return f();
+	}
+};
+
+template <typename Result>
+class result_slot
+{
+public:
+
+	template <typename F>
+	void emplace (F &&f) noexcept(std::is_nothrow_invocable_v<F &>)
+	{
+		value_.emplace(deferred<std::remove_reference_t<F>>{f});
+	}
+
+	[[nodiscard]] Result take () noexcept(std::is_nothrow_move_constructible_v<Result>)
+	{
+		return std::move(*value_);
+	}
+
+private:
+
+	std::optional<Result> value_;
+};
+
+template <>
+class result_slot<void>
+{
+public:
+
+	template <typename F>
+	void emplace (F &&f) noexcept(std::is_nothrow_invocable_v<F>)
+	{
+		std::forward<F>(f)();
+	}
+
+	void take () const noexcept
+	{
+	}
+};
+
+template <typename Result>
+	requires std::is_reference_v<Result>
+class result_slot<Result>
+{
+public:
+
+	template <typename F>
+	void emplace (F &&f) noexcept(std::is_nothrow_invocable_v<F>)
+	{
+		auto &&value = std::forward<F>(f)();
+		value_ = std::addressof(value);
+	}
+
+	[[nodiscard]] Result take () const noexcept
+	{
+		return static_cast<Result>(*value_);
+	}
+
+private:
+
+	std::remove_reference_t<Result> *value_ = nullptr;
+};
+
 } // namespace __dispatcher
 
 /**
@@ -296,7 +373,10 @@ class message_dispatcher
 
 	using result_type = typename __dispatcher::result_or_void<Protocol, H...>::type;
 
-	static constexpr bool nothrow = (__dispatcher::invocation<Protocol, H>::nothrow && ...);
+	static constexpr bool nothrow = (__dispatcher::invocation<Protocol, H>::nothrow && ...)
+		&& (std::is_void_v<result_type>
+			|| std::is_reference_v<result_type>
+			|| std::is_nothrow_move_constructible_v<result_type>);
 
 public:
 
@@ -371,7 +451,7 @@ public:
 	}
 
 	/// Return result of callable registered with on() for message type of \a message, called with its content
-	/// read as received<Protocol, Message>.
+	/// read as received<Protocol, Message>. Message type is compared against on() callables in registration order.
 	///
 	/// Calls catch-all instead, with the error:
 	/// - errc::unexpected_message_type: no on() callable is registered for message type
@@ -383,9 +463,12 @@ public:
 	/// Fails to compile if:
 	/// - either catch-all is not registered
 	/// - registered callables do not all return the same type
+	/// - that type is an object type that is not move constructible
 	///
-	/// Non-throwing if every callable is.
-	[[nodiscard]] result_type dispatch (message_reader<Protocol> message) const noexcept(nothrow)
+	/// Non-throwing if:
+	/// - every callable is non-throwing
+	/// - result type is void, a reference, or nothrow move constructible
+	[[nodiscard]] result_type dispatch (const message_reader<Protocol> &message) const noexcept(nothrow)
 		requires requires
 			{
 				typename __dispatcher::result<Protocol, H...>::type;
@@ -393,7 +476,7 @@ public:
 			&& __dispatcher::registered<__dispatcher::unhandled_request_tag, H...>
 			&& __dispatcher::registered<__dispatcher::unhandled_other_tag, H...>
 	{
-		return dispatch_from<0>(message, message.type());
+		return dispatch(message, std::index_sequence_for<H...>{});
 	}
 
 private:
@@ -409,29 +492,46 @@ private:
 	{
 	}
 
-	template <size_t I>
-	result_type dispatch_from (const message_reader<Protocol> &message, uint16_t type) const noexcept(nothrow)
+	template <size_t... I>
+	result_type dispatch (
+		const message_reader<Protocol> &message,
+		std::index_sequence<I...>) const noexcept(nothrow)
 	{
-		if constexpr (I == sizeof...(H))
+		const auto type = message.type();
+		__dispatcher::result_slot<result_type> result;
+		if ((dispatch_to<I>(message, type, result) || ...))
 		{
-			const auto error = make_error_code(errc::unexpected_message_type);
-			if (__method::is_request<Protocol>(type))
-			{
-				return call_unhandled_request(message, error);
-			}
-			return call_unhandled_other(message, error);
+			return result.take();
 		}
-		else if constexpr (handler_type<I>::key < 0)
+		const auto error = make_error_code(errc::unexpected_message_type);
+		if (__method::is_request<Protocol>(type))
 		{
-			return dispatch_from<I + 1>(message, type);
+			return call_unhandled_request(message, error);
+		}
+		return call_unhandled_other(message, error);
+	}
+
+	template <size_t I>
+	bool dispatch_to (
+		const message_reader<Protocol> &message,
+		uint16_t type,
+		__dispatcher::result_slot<result_type> &result) const noexcept(nothrow)
+	{
+		if constexpr (handler_type<I>::key < 0)
+		{
+			return false;
 		}
 		else
 		{
-			if (handler_type<I>::key == type)
+			if (handler_type<I>::key != type)
+			{
+				return false;
+			}
+			result.emplace([this, &message]() noexcept(nothrow)
 			{
 				return call<I>(message);
-			}
-			return dispatch_from<I + 1>(message, type);
+			});
+			return true;
 		}
 	}
 
@@ -439,8 +539,8 @@ private:
 	result_type call (const message_reader<Protocol> &message) const noexcept(nothrow)
 	{
 		using message_type = typename handler_type<I>::message_type;
-		received<Protocol, message_type> read{message};
-		if (const auto status = read.reader_.read_into(read.content_); !status)
+		auto content = __message_content::empty<message_type>(__message_content::fields<message_type>{});
+		if (const auto status = message.read_into(content); !status)
 		{
 			if constexpr (__method::is_request<Protocol>(__message_content::base_of<message_type>::type))
 			{
@@ -451,7 +551,7 @@ private:
 				return call_unhandled_other(message, status.error());
 			}
 		}
-		return std::get<I>(handlers_).callable(std::move(read));
+		return std::get<I>(handlers_).callable(received<Protocol, message_type>{message, content});
 	}
 
 	result_type call_unhandled_request (
