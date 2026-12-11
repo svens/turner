@@ -24,21 +24,24 @@ namespace
 {
 
 using turner::stun;
+using turner_bench::handler;
+using turner_bench::tag;
+using turner_bench::unhandled_other_handler;
+using turner_bench::unhandled_request_handler;
 using turner_bench::dispatcher_stun::binding;
 using turner_bench::dispatcher_stun::binding_indication;
 using turner_bench::dispatcher_stun::read_failure;
-using turner_bench::dispatcher_stun::server;
 using turner_bench::dispatcher_stun::unregistered_other;
 using turner_bench::dispatcher_stun::unregistered_request;
 
 auto make_dispatcher () noexcept
 {
 	return turner::message_dispatcher<stun>{}
-		.on<stun::binding::request>(server::handle_binding())
-		.on<stun::binding::indication>(server::handle_binding_indication())
-		.on<stun::binding::success>(server::handle_binding_success())
-		.on_unhandled_request(server::handle_unhandled_request())
-		.on_unhandled_other(server::handle_unhandled_other());
+		.on<stun::binding::request>(handler<tag::binding>)
+		.on<stun::binding::indication>(handler<tag::binding_indication>)
+		.on<stun::binding::success>(handler<tag::binding_success>)
+		.on_unhandled_request(unhandled_request_handler)
+		.on_unhandled_other(unhandled_other_handler);
 }
 
 TEMPLATE_TEST_CASE("dispatcher/stun/dispatch", "[!benchmark]",

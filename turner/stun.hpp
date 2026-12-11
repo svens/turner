@@ -472,7 +472,7 @@ struct stun::challenge
 	required<stun::nonce> nonce;
 };
 
-/// Error code of error response without method failure content, as unhandled_request::to_failure() writes
+/// Error code of error response without method failure content
 /// \see https://datatracker.ietf.org/doc/html/rfc8489#section-6.3.4
 struct stun::error
 {

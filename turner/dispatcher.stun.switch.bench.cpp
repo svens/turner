@@ -10,13 +10,13 @@ namespace
 {
 
 using turner::stun;
+using turner_bench::handler;
 using turner_bench::read_and_call;
 using turner_bench::tag;
 using turner_bench::unregistered;
 using turner_bench::dispatcher_stun::binding;
 using turner_bench::dispatcher_stun::binding_indication;
 using turner_bench::dispatcher_stun::read_failure;
-using turner_bench::dispatcher_stun::server;
 using turner_bench::dispatcher_stun::unregistered_other;
 using turner_bench::dispatcher_stun::unregistered_request;
 
@@ -25,16 +25,13 @@ tag handle (const turner::message_reader<stun> &message) noexcept
 	switch (message.type())
 	{
 		case stun::binding::request::type:
-			return read_and_call<stun::binding::request, server>(message, server::handle_binding());
+			return read_and_call<stun::binding::request>(message, handler<tag::binding>);
 		case stun::binding::indication::type:
-			return read_and_call<stun::binding::indication, server>(
-				message,
-				server::handle_binding_indication()
-			);
+			return read_and_call<stun::binding::indication>(message, handler<tag::binding_indication>);
 		case stun::binding::success::type:
-			return read_and_call<stun::binding::success, server>(message, server::handle_binding_success());
+			return read_and_call<stun::binding::success>(message, handler<tag::binding_success>);
 		default:
-			return unregistered<server>(message);
+			return unregistered(message);
 	}
 }
 

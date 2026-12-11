@@ -26,23 +26,26 @@ namespace
 {
 
 using turner::msturn;
+using turner_bench::handler;
+using turner_bench::tag;
+using turner_bench::unhandled_other_handler;
+using turner_bench::unhandled_request_handler;
 using turner_bench::dispatcher_msturn::allocate;
 using turner_bench::dispatcher_msturn::data_indication;
 using turner_bench::dispatcher_msturn::read_failure;
 using turner_bench::dispatcher_msturn::send_request;
-using turner_bench::dispatcher_msturn::server;
 using turner_bench::dispatcher_msturn::unregistered_other;
 using turner_bench::dispatcher_msturn::unregistered_request;
 
 auto make_dispatcher () noexcept
 {
 	return turner::message_dispatcher<msturn>{}
-		.on<msturn::allocate::request>(server::handle_allocate())
-		.on<msturn::send_request::request>(server::handle_send_request())
-		.on<msturn::set_active_destination::request>(server::handle_set_active_destination())
-		.on<msturn::data_indication::indication>(server::handle_data_indication())
-		.on_unhandled_request(server::handle_unhandled_request())
-		.on_unhandled_other(server::handle_unhandled_other());
+		.on<msturn::allocate::request>(handler<tag::allocate>)
+		.on<msturn::send_request::request>(handler<tag::send_request>)
+		.on<msturn::set_active_destination::request>(handler<tag::set_active_destination>)
+		.on<msturn::data_indication::indication>(handler<tag::data_indication>)
+		.on_unhandled_request(unhandled_request_handler)
+		.on_unhandled_other(unhandled_other_handler);
 }
 
 TEMPLATE_TEST_CASE("dispatcher/msturn/dispatch", "[!benchmark]",

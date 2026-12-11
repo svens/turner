@@ -100,33 +100,49 @@ inline tag unhandled (std::error_code error, tag unregistered, tag failed) noexc
 	return error == turner::errc::unexpected_message_type ? unregistered : failed;
 }
 
-template <typename Content, typename Server, typename Protocol, typename F>
-tag read_and_call (const turner::message_reader<Protocol> &message, F handler) noexcept
+template <tag Tag>
+inline constexpr auto handler = [](auto message) noexcept
+{
+	return handled(*message, Tag);
+};
+
+inline constexpr auto unhandled_request_handler = [](auto, std::error_code error) noexcept
+{
+	return unhandled(error, tag::unregistered_request, tag::failed_request);
+};
+
+inline constexpr auto unhandled_other_handler = [](const auto &, std::error_code error) noexcept
+{
+	return unhandled(error, tag::unregistered_other, tag::failed_other);
+};
+
+template <typename Content, typename Protocol, typename F>
+tag read_and_call (const turner::message_reader<Protocol> &message, F callable) noexcept
 {
 	const auto content = message.template read<Content>();
 	if (!content)
 	{
 		if constexpr (turner::__method::is_request<Protocol>(Content::type))
 		{
-			return Server::handle_unhandled_request()(message, content.error());
+			return unhandled_request_handler(message, content.error());
 		}
 		else
 		{
-			return Server::handle_unhandled_other()(message, content.error());
+			return unhandled_other_handler(message, content.error());
 		}
 	}
-	return handler(&*content);
+	return callable(&*content);
 }
 
-template <typename Server, typename Protocol>
+template <typename Protocol>
 tag unregistered (const turner::message_reader<Protocol> &message) noexcept
 {
 	const auto error = make_error_code(turner::errc::unexpected_message_type);
 	if (turner::__method::is_request<Protocol>(message.type()))
 	{
-		return Server::handle_unhandled_request()(message, error);
+		return unhandled_request_handler(message, error);
 	}
-	return Server::handle_unhandled_other()(message, error);
+	return unhandled_other_handler(message, error);
 }
 
 template <typename Protocol, typename Message>

@@ -28,25 +28,28 @@ namespace
 
 using turner::stun;
 using turner::turn;
+using turner_bench::handler;
+using turner_bench::tag;
+using turner_bench::unhandled_other_handler;
+using turner_bench::unhandled_request_handler;
 using turner_bench::dispatcher_turn::binding;
 using turner_bench::dispatcher_turn::read_failure;
 using turner_bench::dispatcher_turn::refresh;
 using turner_bench::dispatcher_turn::send_indication;
-using turner_bench::dispatcher_turn::server;
 using turner_bench::dispatcher_turn::unregistered_other;
 using turner_bench::dispatcher_turn::unregistered_request;
 
 auto make_dispatcher () noexcept
 {
 	return turner::message_dispatcher<turn>{}
-		.on<stun::binding::request>(server::handle_binding())
-		.on<turn::allocate::request>(server::handle_allocate())
-		.on<turn::refresh::request>(server::handle_refresh())
-		.on<turn::create_permission::request>(server::handle_create_permission())
-		.on<turn::channel_bind::request>(server::handle_channel_bind())
-		.on<turn::send_indication::indication>(server::handle_send_indication())
-		.on_unhandled_request(server::handle_unhandled_request())
-		.on_unhandled_other(server::handle_unhandled_other());
+		.on<stun::binding::request>(handler<tag::binding>)
+		.on<turn::allocate::request>(handler<tag::allocate>)
+		.on<turn::refresh::request>(handler<tag::refresh>)
+		.on<turn::create_permission::request>(handler<tag::create_permission>)
+		.on<turn::channel_bind::request>(handler<tag::channel_bind>)
+		.on<turn::send_indication::indication>(handler<tag::send_indication>)
+		.on_unhandled_request(unhandled_request_handler)
+		.on_unhandled_other(unhandled_other_handler);
 }
 
 TEMPLATE_TEST_CASE("dispatcher/turn/dispatch", "[!benchmark]",

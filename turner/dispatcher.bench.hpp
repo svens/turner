@@ -17,7 +17,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <system_error>
 #include <vector>
 
 namespace turner_bench::dispatcher_stun
@@ -25,51 +24,6 @@ namespace turner_bench::dispatcher_stun
 
 using turner::stun;
 using turner_test::stun_id;
-
-class server
-{
-public:
-
-	[[nodiscard]] static auto handle_binding () noexcept
-	{
-		return [](auto request) noexcept
-		{
-			return handled(*request, tag::binding);
-		};
-	}
-
-	[[nodiscard]] static auto handle_binding_indication () noexcept
-	{
-		return [](auto indication) noexcept
-		{
-			return handled(*indication, tag::binding_indication);
-		};
-	}
-
-	[[nodiscard]] static auto handle_binding_success () noexcept
-	{
-		return [](auto success) noexcept
-		{
-			return handled(*success, tag::binding_success);
-		};
-	}
-
-	[[nodiscard]] static auto handle_unhandled_request () noexcept
-	{
-		return [](auto, std::error_code error) noexcept
-		{
-			return unhandled(error, tag::unregistered_request, tag::failed_request);
-		};
-	}
-
-	[[nodiscard]] static auto handle_unhandled_other () noexcept
-	{
-		return [](const auto &, std::error_code error) noexcept
-		{
-			return unhandled(error, tag::unregistered_other, tag::failed_other);
-		};
-	}
-};
 
 struct binding
 {
@@ -134,75 +88,6 @@ using turner::stun;
 using turner::turn;
 using turner_test::peer_address;
 using turner_test::stun_id;
-
-class server
-{
-public:
-
-	[[nodiscard]] static auto handle_binding () noexcept
-	{
-		return [](auto request) noexcept
-		{
-			return handled(*request, tag::binding);
-		};
-	}
-
-	[[nodiscard]] static auto handle_allocate () noexcept
-	{
-		return [](auto request) noexcept
-		{
-			return handled(*request, tag::allocate);
-		};
-	}
-
-	[[nodiscard]] static auto handle_refresh () noexcept
-	{
-		return [](auto request) noexcept
-		{
-			return handled(*request, tag::refresh);
-		};
-	}
-
-	[[nodiscard]] static auto handle_create_permission () noexcept
-	{
-		return [](auto request) noexcept
-		{
-			return handled(*request, tag::create_permission);
-		};
-	}
-
-	[[nodiscard]] static auto handle_channel_bind () noexcept
-	{
-		return [](auto request) noexcept
-		{
-			return handled(*request, tag::channel_bind);
-		};
-	}
-
-	[[nodiscard]] static auto handle_send_indication () noexcept
-	{
-		return [](auto indication) noexcept
-		{
-			return handled(*indication, tag::send_indication);
-		};
-	}
-
-	[[nodiscard]] static auto handle_unhandled_request () noexcept
-	{
-		return [](auto, std::error_code error) noexcept
-		{
-			return unhandled(error, tag::unregistered_request, tag::failed_request);
-		};
-	}
-
-	[[nodiscard]] static auto handle_unhandled_other () noexcept
-	{
-		return [](const auto &, std::error_code error) noexcept
-		{
-			return unhandled(error, tag::unregistered_other, tag::failed_other);
-		};
-	}
-};
 
 inline constexpr std::array<std::byte, payload_size> payload{};
 inline constexpr stun::credentials credentials{.username = "user", .realm = "realm", .nonce = "nonce"};
@@ -290,59 +175,6 @@ namespace turner_bench::dispatcher_msturn
 using turner::msturn;
 using turner_test::msturn_id;
 using turner_test::peer_address;
-
-class server
-{
-public:
-
-	[[nodiscard]] static auto handle_allocate () noexcept
-	{
-		return [](auto request) noexcept
-		{
-			return handled(*request, tag::allocate);
-		};
-	}
-
-	[[nodiscard]] static auto handle_send_request () noexcept
-	{
-		return [](auto request) noexcept
-		{
-			return handled(*request, tag::send_request);
-		};
-	}
-
-	[[nodiscard]] static auto handle_set_active_destination () noexcept
-	{
-		return [](auto request) noexcept
-		{
-			return handled(*request, tag::set_active_destination);
-		};
-	}
-
-	[[nodiscard]] static auto handle_data_indication () noexcept
-	{
-		return [](auto indication) noexcept
-		{
-			return handled(*indication, tag::data_indication);
-		};
-	}
-
-	[[nodiscard]] static auto handle_unhandled_request () noexcept
-	{
-		return [](auto, std::error_code error) noexcept
-		{
-			return unhandled(error, tag::unregistered_request, tag::failed_request);
-		};
-	}
-
-	[[nodiscard]] static auto handle_unhandled_other () noexcept
-	{
-		return [](const auto &, std::error_code error) noexcept
-		{
-			return unhandled(error, tag::unregistered_other, tag::failed_other);
-		};
-	}
-};
 
 inline constexpr std::array<std::byte, payload_size> payload{};
 

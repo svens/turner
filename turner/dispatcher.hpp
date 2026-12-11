@@ -46,12 +46,6 @@ public:
 	/// Message content type
 	using message_type = Message;
 
-	/// Not available: move-only
-	received (const received &) = delete;
-
-	/// Not available: move-only
-	received &operator= (const received &) = delete;
-
 	/// Move-construct
 	received (received &&) noexcept = default;
 
@@ -137,12 +131,6 @@ public:
 	/// Protocol the message was parsed as
 	using protocol_type = Protocol;
 
-	/// Not available: move-only
-	unhandled_request (const unhandled_request &) = delete;
-
-	/// Not available: move-only
-	unhandled_request &operator= (const unhandled_request &) = delete;
-
 	/// Move-construct
 	unhandled_request (unhandled_request &&) noexcept = default;
 
@@ -216,45 +204,39 @@ template <typename F>
 concept storable = std::is_nothrow_constructible_v<std::decay_t<F>, F>
 	&& std::is_nothrow_move_constructible_v<std::decay_t<F>>;
 
+template <typename F, typename... Args>
+struct invocation_of
+{
+	using result_type = std::invoke_result_t<const F &, Args...>;
+	static constexpr bool nothrow = std::is_nothrow_invocable_v<const F &, Args...>;
+};
+
 template <typename Protocol, typename H>
 struct invocation;
 
 template <typename Protocol, typename Message, typename F>
-struct invocation<Protocol, handler<Message, F>>
+struct invocation<Protocol, handler<Message, F>>: invocation_of<F, received<Protocol, Message>>
 {
-	using result_type = std::invoke_result_t<const F &, received<Protocol, Message>>;
-	static constexpr bool nothrow = std::is_nothrow_invocable_v<const F &, received<Protocol, Message>>;
 };
 
 template <typename Protocol, typename F>
 struct invocation<Protocol, handler<unhandled_request_tag, F>>
+	: invocation_of<F, unhandled_request<Protocol>, const std::error_code &>
 {
-	using result_type = std::invoke_result_t<const F &, unhandled_request<Protocol>, const std::error_code &>;
-	static constexpr bool nothrow = std::is_nothrow_invocable_v<
-		const F &,
-		unhandled_request<Protocol>,
-		const std::error_code &
-	>;
 };
 
 template <typename Protocol, typename F>
 struct invocation<Protocol, handler<unhandled_other_tag, F>>
+	: invocation_of<F, const message_reader<Protocol> &, const std::error_code &>
 {
-	using result_type = std::invoke_result_t<
-		const F &,
-		const message_reader<Protocol> &,
-		const std::error_code &
-	>;
-	static constexpr bool nothrow = std::is_nothrow_invocable_v<
-		const F &,
-		const message_reader<Protocol> &,
-		const std::error_code &
-	>;
 };
 
 template <typename Protocol, typename... H>
 struct result
 {
+	using type = void;
+
+	static constexpr bool valid = false;
 };
 
 template <typename Protocol, typename First, typename... H>
@@ -268,22 +250,8 @@ template <typename Protocol, typename First, typename... H>
 struct result<Protocol, First, H...>
 {
 	using type = typename invocation<Protocol, First>::result_type;
-};
 
-template <typename Protocol, typename... H>
-struct result_or_void
-{
-	using type = void;
-};
-
-template <typename Protocol, typename... H>
-	requires requires
-	{
-		typename result<Protocol, H...>::type;
-	}
-struct result_or_void<Protocol, H...>
-{
-	using type = typename result<Protocol, H...>::type;
+	static constexpr bool valid = true;
 };
 
 template <typename F>
@@ -371,7 +339,7 @@ class message_dispatcher
 	template <typename Message, typename F>
 	using with = message_dispatcher<Protocol, H..., __dispatcher::handler<Message, std::decay_t<F>>>;
 
-	using result_type = typename __dispatcher::result_or_void<Protocol, H...>::type;
+	using result_type = typename __dispatcher::result<Protocol, H...>::type;
 
 	static constexpr bool nothrow = (__dispatcher::invocation<Protocol, H>::nothrow && ...)
 		&& (std::is_void_v<result_type>
@@ -469,10 +437,7 @@ public:
 	/// - every callable is non-throwing
 	/// - result type is void, a reference, or nothrow move constructible
 	[[nodiscard]] result_type dispatch (const message_reader<Protocol> &message) const noexcept(nothrow)
-		requires requires
-			{
-				typename __dispatcher::result<Protocol, H...>::type;
-			}
+		requires __dispatcher::result<Protocol, H...>::valid
 			&& __dispatcher::registered<__dispatcher::unhandled_request_tag, H...>
 			&& __dispatcher::registered<__dispatcher::unhandled_other_tag, H...>
 	{

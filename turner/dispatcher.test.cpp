@@ -45,27 +45,15 @@ concept receivable = requires
 template <typename Received, typename Content>
 concept can_succeed = requires(Received &&request, const Content &content)
 {
-	{ std::move(request).to_success(content) }
-		-> std::same_as<turner::message_writer<typename Received::protocol_type>>;
+	{ std::forward<Received>(request).to_success(content) }
+		-> std::same_as<turner::message_writer<typename std::remove_reference_t<Received>::protocol_type>>;
 };
 
 template <typename Received, typename Content>
 concept can_fail = requires(Received &&request, const Content &content)
 {
-	{ std::move(request).to_failure(content) }
-		-> std::same_as<turner::message_writer<typename Received::protocol_type>>;
-};
-
-template <typename Received, typename Content>
-concept can_succeed_lvalue = requires(Received &request, const Content &content)
-{
-	request.to_success(content);
-};
-
-template <typename Received, typename Content>
-concept can_fail_lvalue = requires(Received &request, const Content &content)
-{
-	request.to_failure(content);
+	{ std::forward<Received>(request).to_failure(content) }
+		-> std::same_as<turner::message_writer<typename std::remove_reference_t<Received>::protocol_type>>;
 };
 
 template <typename Received, typename Method, typename Content>
@@ -117,8 +105,8 @@ static_assert(std::same_as<
 
 static_assert(can_succeed<allocate_request, turner::turn::allocate::success>);
 static_assert(can_fail<allocate_request, turner::turn::allocate::failure>);
-static_assert(!can_succeed_lvalue<allocate_request, turner::turn::allocate::success>);
-static_assert(!can_fail_lvalue<allocate_request, turner::turn::allocate::failure>);
+static_assert(!can_succeed<allocate_request &, turner::turn::allocate::success>);
+static_assert(!can_fail<allocate_request &, turner::turn::allocate::failure>);
 static_assert(!can_succeed<allocate_request, turner::turn::refresh::success>);
 static_assert(!can_fail<allocate_request, turner::turn::refresh::failure>);
 static_assert(!can_succeed_as<allocate_request, turner::turn::refresh, turner::turn::refresh::success>);
@@ -264,7 +252,7 @@ static_assert(std::same_as<
 static_assert(can_fail<stun_unhandled, turner::stun::error>);
 static_assert(can_fail<turn_unhandled, turner::stun::error>);
 static_assert(can_fail<msturn_unhandled, turner::msturn::error>);
-static_assert(!can_fail_lvalue<turn_unhandled, turner::stun::error>);
+static_assert(!can_fail<turn_unhandled &, turner::stun::error>);
 static_assert(!can_fail<turn_unhandled, turner::turn::allocate::failure>);
 static_assert(!can_fail<stun_unhandled, turner::stun::error_details>);
 static_assert(!can_fail<msturn_unhandled, turner::stun::error>);
@@ -275,37 +263,19 @@ static_assert(noexcept(std::declval<turn_unhandled>().to_failure(std::declval<co
 template <typename Dispatcher, typename Message, typename F>
 concept can_register = requires(Dispatcher &&dispatcher, F &&callable)
 {
-	std::move(dispatcher).template on<Message>(std::forward<F>(callable));
-};
-
-template <typename Dispatcher, typename Message, typename F>
-concept can_register_lvalue = requires(Dispatcher &dispatcher, F &&callable)
-{
-	dispatcher.template on<Message>(std::forward<F>(callable));
+	std::forward<Dispatcher>(dispatcher).template on<Message>(std::forward<F>(callable));
 };
 
 template <typename Dispatcher, typename F>
 concept can_register_unhandled_request = requires(Dispatcher &&dispatcher, F &&callable)
 {
-	std::move(dispatcher).on_unhandled_request(std::forward<F>(callable));
-};
-
-template <typename Dispatcher, typename F>
-concept can_register_unhandled_request_lvalue = requires(Dispatcher &dispatcher, F &&callable)
-{
-	dispatcher.on_unhandled_request(std::forward<F>(callable));
+	std::forward<Dispatcher>(dispatcher).on_unhandled_request(std::forward<F>(callable));
 };
 
 template <typename Dispatcher, typename F>
 concept can_register_unhandled_other = requires(Dispatcher &&dispatcher, F &&callable)
 {
-	std::move(dispatcher).on_unhandled_other(std::forward<F>(callable));
-};
-
-template <typename Dispatcher, typename F>
-concept can_register_unhandled_other_lvalue = requires(Dispatcher &dispatcher, F &&callable)
-{
-	dispatcher.on_unhandled_other(std::forward<F>(callable));
+	std::forward<Dispatcher>(dispatcher).on_unhandled_other(std::forward<F>(callable));
 };
 
 using turn_reader = turner::message_reader<turner::turn>;
@@ -421,7 +391,7 @@ static_assert(noexcept(std::declval<turn_dispatcher>().on<turner::turn::allocate
 
 static_assert(can_register<turn_dispatcher, turner::turn::allocate::request, allocate_handler>);
 static_assert(can_register<allocate_dispatcher, turner::turn::refresh::request, refresh_handler>);
-static_assert(!can_register_lvalue<turn_dispatcher, turner::turn::allocate::request, allocate_handler>);
+static_assert(!can_register<turn_dispatcher &, turner::turn::allocate::request, allocate_handler>);
 
 struct binding_alias: turner::method<turner::stun, 0x001, binding_alias>
 {
@@ -521,61 +491,10 @@ struct unhandled_other_handler
 	}
 };
 
-struct unhandled_request_without_error
-{
-	void operator() (turn_unhandled) const noexcept
-	{
-	}
-};
-
-struct unhandled_request_as_received
-{
-	void operator() (allocate_request, std::error_code) const noexcept
-	{
-	}
-};
-
 struct mutable_unhandled_request_handler
 {
 	void operator() (turn_unhandled, std::error_code) noexcept
 	{
-	}
-};
-
-struct unhandled_other_without_error
-{
-	void operator() (const turn_reader &) const noexcept
-	{
-	}
-};
-
-struct unhandled_other_mutable_reader
-{
-	void operator() (turn_reader &, std::error_code) const noexcept
-	{
-	}
-};
-
-struct unhandled_other_rvalue_reader
-{
-	void operator() (turn_reader &&, std::error_code) const noexcept
-	{
-	}
-};
-
-struct unhandled_request_mutable_error
-{
-	int operator() (turn_unhandled, std::error_code &) const noexcept
-	{
-		return 0;
-	}
-};
-
-struct unhandled_request_rvalue_error
-{
-	int operator() (turn_unhandled, std::error_code &&) const noexcept
-	{
-		return 0;
 	}
 };
 
@@ -587,22 +506,6 @@ struct unhandled_request_overloaded_error
 	}
 
 	int operator() (turn_unhandled, const std::error_code &) const
-	{
-		return 0;
-	}
-};
-
-struct unhandled_other_mutable_error
-{
-	int operator() (const turn_reader &, std::error_code &) const noexcept
-	{
-		return 0;
-	}
-};
-
-struct unhandled_other_rvalue_error
-{
-	int operator() (const turn_reader &, std::error_code &&) const noexcept
 	{
 		return 0;
 	}
@@ -650,10 +553,11 @@ static_assert(can_register_unhandled_request<allocate_dispatcher, unhandled_requ
 static_assert(can_register_unhandled_request<unhandled_other_dispatcher, unhandled_request_handler>);
 static_assert(!can_register_unhandled_request<unhandled_request_dispatcher, unhandled_request_handler>);
 static_assert(!can_register_unhandled_request<catch_all_dispatcher, unhandled_request_handler>);
-static_assert(!can_register_unhandled_request_lvalue<turn_dispatcher, unhandled_request_handler>);
+static_assert(!can_register_unhandled_request<turn_dispatcher &, unhandled_request_handler>);
 static_assert(can_register_unhandled_request<turn_dispatcher, decltype(generic_catch_all)>);
-static_assert(!can_register_unhandled_request<turn_dispatcher, unhandled_request_without_error>);
-static_assert(!can_register_unhandled_request<turn_dispatcher, unhandled_request_as_received>);
+static_assert(can_register_unhandled_request<turn_dispatcher, void (*)(turn_unhandled, std::error_code) noexcept>);
+static_assert(!can_register_unhandled_request<turn_dispatcher, void (*)(turn_unhandled) noexcept>);
+static_assert(!can_register_unhandled_request<turn_dispatcher, void (*)(allocate_request, std::error_code) noexcept>);
 static_assert(!can_register_unhandled_request<turn_dispatcher, mutable_unhandled_request_handler>);
 static_assert(!can_register_unhandled_request<turn_dispatcher, unhandled_other_handler>);
 static_assert(!can_register_unhandled_request<turn_dispatcher, throwing_copy_handler &>);
@@ -664,11 +568,12 @@ static_assert(can_register_unhandled_other<allocate_dispatcher, unhandled_other_
 static_assert(can_register_unhandled_other<unhandled_request_dispatcher, unhandled_other_handler>);
 static_assert(!can_register_unhandled_other<unhandled_other_dispatcher, unhandled_other_handler>);
 static_assert(!can_register_unhandled_other<catch_all_dispatcher, unhandled_other_handler>);
-static_assert(!can_register_unhandled_other_lvalue<turn_dispatcher, unhandled_other_handler>);
+static_assert(!can_register_unhandled_other<turn_dispatcher &, unhandled_other_handler>);
 static_assert(can_register_unhandled_other<turn_dispatcher, decltype(generic_catch_all)>);
-static_assert(!can_register_unhandled_other<turn_dispatcher, unhandled_other_without_error>);
-static_assert(!can_register_unhandled_other<turn_dispatcher, unhandled_other_mutable_reader>);
-static_assert(!can_register_unhandled_other<turn_dispatcher, unhandled_other_rvalue_reader>);
+static_assert(can_register_unhandled_other<turn_dispatcher, void (*)(const turn_reader &, std::error_code) noexcept>);
+static_assert(!can_register_unhandled_other<turn_dispatcher, void (*)(const turn_reader &) noexcept>);
+static_assert(!can_register_unhandled_other<turn_dispatcher, void (*)(turn_reader &, std::error_code) noexcept>);
+static_assert(!can_register_unhandled_other<turn_dispatcher, void (*)(turn_reader &&, std::error_code) noexcept>);
 static_assert(!can_register_unhandled_other<turn_dispatcher, mutable_unhandled_other_handler>);
 static_assert(!can_register_unhandled_other<turn_dispatcher, unhandled_request_handler>);
 static_assert(!can_register_unhandled_other<turn_dispatcher, throwing_copy_handler &>);
@@ -830,10 +735,13 @@ static_assert(!nothrow_dispatch<allocate_catch_all_dispatcher<
 	decltype(throwing_move_catch_all),
 	decltype(throwing_move_catch_all)
 >>);
-static_assert(!can_register_unhandled_request<turn_dispatcher, unhandled_request_mutable_error>);
-static_assert(!can_register_unhandled_request<turn_dispatcher, unhandled_request_rvalue_error>);
-static_assert(!can_register_unhandled_other<turn_dispatcher, unhandled_other_mutable_error>);
-static_assert(!can_register_unhandled_other<turn_dispatcher, unhandled_other_rvalue_error>);
+static_assert(!can_register_unhandled_request<turn_dispatcher, int (*)(turn_unhandled, std::error_code &) noexcept>);
+static_assert(!can_register_unhandled_request<turn_dispatcher, int (*)(turn_unhandled, std::error_code &&) noexcept>);
+static_assert(!can_register_unhandled_other<turn_dispatcher, int (*)(const turn_reader &, std::error_code &) noexcept>);
+static_assert(!can_register_unhandled_other<
+	turn_dispatcher,
+	int (*)(const turn_reader &, std::error_code &&) noexcept
+>);
 
 using request_overloaded_dispatcher = allocate_catch_all_dispatcher<
 	decltype(int_handler),
@@ -981,16 +889,6 @@ std::vector<std::byte> message_of (const Content &content)
 	return buffer_of(*message, 64);
 }
 
-template <typename Fixture>
-std::vector<std::byte> header_of (uint16_t type)
-{
-	using protocol_type = typename Fixture::protocol_type;
-	auto buffer = turner_test::make_buffer();
-	const auto message = turner::message_writer<protocol_type>{buffer, Fixture::id, type}.finish();
-	REQUIRE(message);
-	return buffer_of(*message, 64);
-}
-
 TEMPLATE_TEST_CASE("dispatcher", "", stun, turn, msturn)
 {
 	using Protocol = typename TestType::protocol_type;
@@ -1120,7 +1018,7 @@ TEMPLATE_TEST_CASE("dispatcher", "", stun, turn, msturn)
 
 	SECTION("read failure")
 	{
-		auto success = header_of<TestType>(method::success::type);
+		auto success = message_of<TestType>(method::success::type);
 		std::ignore = dispatcher.dispatch(parse<Protocol>(success));
 		CHECK(last == called::unhandled_other);
 		CHECK(last_error == turner::errc::attribute_not_found);
@@ -1273,7 +1171,7 @@ TEST_CASE("dispatcher/protocol specific")
 
 		SECTION("request")
 		{
-			auto request = header_of<turn>(turner::turn::allocate::request::type);
+			auto request = message_of<turn>(turner::turn::allocate::request::type);
 			std::ignore = dispatcher.dispatch(parse<turner::turn>(request));
 			CHECK(last == called::unhandled_request);
 			CHECK(last_error == turner::errc::attribute_not_found);
@@ -1281,7 +1179,7 @@ TEST_CASE("dispatcher/protocol specific")
 
 		SECTION("indication")
 		{
-			auto indication = header_of<turn>(turner::turn::send_indication::indication::type);
+			auto indication = message_of<turn>(turner::turn::send_indication::indication::type);
 			std::ignore = dispatcher.dispatch(parse<turner::turn>(indication));
 			CHECK(last == called::unhandled_other);
 			CHECK(last_error == turner::errc::attribute_not_found);
@@ -1319,7 +1217,7 @@ TEST_CASE("dispatcher/protocol specific")
 
 	SECTION("stun method on turn")
 	{
-		auto request = header_of<turn>(turner::stun::binding::request::type);
+		auto request = message_of<turn>(turner::stun::binding::request::type);
 		const auto response = turner::message_dispatcher<turner::turn>{}
 			.on<turner::stun::binding::request>([&last](auto) -> written
 			{

@@ -897,7 +897,7 @@ struct msturn::challenge
 };
 
 /**
- * Error code of error response without method failure content, as unhandled_request::to_failure() writes
+ * Error code of error response without method failure content
  * \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn section 3.3.5.1
  */
 struct msturn::error

@@ -12,6 +12,7 @@ namespace
 
 using turner::stun;
 using turner::turn;
+using turner_bench::handler;
 using turner_bench::read_and_call;
 using turner_bench::tag;
 using turner_bench::unregistered;
@@ -19,7 +20,6 @@ using turner_bench::dispatcher_turn::binding;
 using turner_bench::dispatcher_turn::read_failure;
 using turner_bench::dispatcher_turn::refresh;
 using turner_bench::dispatcher_turn::send_indication;
-using turner_bench::dispatcher_turn::server;
 using turner_bench::dispatcher_turn::unregistered_other;
 using turner_bench::dispatcher_turn::unregistered_request;
 
@@ -28,28 +28,22 @@ tag handle (const turner::message_reader<turn> &message) noexcept
 	switch (message.type())
 	{
 		case stun::binding::request::type:
-			return read_and_call<stun::binding::request, server>(message, server::handle_binding());
+			return read_and_call<stun::binding::request>(message, handler<tag::binding>);
 		case turn::allocate::request::type:
-			return read_and_call<turn::allocate::request, server>(message, server::handle_allocate());
+			return read_and_call<turn::allocate::request>(message, handler<tag::allocate>);
 		case turn::refresh::request::type:
-			return read_and_call<turn::refresh::request, server>(message, server::handle_refresh());
+			return read_and_call<turn::refresh::request>(message, handler<tag::refresh>);
 		case turn::create_permission::request::type:
-			return read_and_call<turn::create_permission::request, server>(
+			return read_and_call<turn::create_permission::request>(
 				message,
-				server::handle_create_permission()
+				handler<tag::create_permission>
 			);
 		case turn::channel_bind::request::type:
-			return read_and_call<turn::channel_bind::request, server>(
-				message,
-				server::handle_channel_bind()
-			);
+			return read_and_call<turn::channel_bind::request>(message, handler<tag::channel_bind>);
 		case turn::send_indication::indication::type:
-			return read_and_call<turn::send_indication::indication, server>(
-				message,
-				server::handle_send_indication()
-			);
+			return read_and_call<turn::send_indication::indication>(message, handler<tag::send_indication>);
 		default:
-			return unregistered<server>(message);
+			return unregistered(message);
 	}
 }
 

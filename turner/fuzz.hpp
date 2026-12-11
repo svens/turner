@@ -489,6 +489,15 @@ void for_each_field_pair (const Content &a, const Content &b, F &&f)
 	});
 }
 
+template <typename Content>
+void require_same_fields (const Content &a, const Content &b)
+{
+	for_each_field_pair(a, b, [](const auto &x, const auto &y)
+	{
+		require(same_field(x, y, [](const auto &p, const auto &q) { return same_value(p, q); }));
+	});
+}
+
 template <typename Protocol, typename Content>
 pal::result<std::span<const std::byte>> write_content (
 	const Content &content,
@@ -598,10 +607,7 @@ void check_content (
 
 	const auto second = rewrite(*first, reader, second_buffer);
 	require(second.has_value());
-	for_each_field_pair(*first, *second, [](const auto &a, const auto &b)
-	{
-		require(same_field(a, b, [](const auto &x, const auto &y) { return same_value(x, y); }));
-	});
+	require_same_fields(*first, *second);
 }
 
 template <typename... Content, typename Protocol>
@@ -668,10 +674,23 @@ void check_failure_response (
 	require(parsed->transaction_id() == state.id);
 }
 
+template <typename Content, typename Dispatcher, typename F>
+auto on_message (Dispatcher dispatcher, const F &callable)
+{
+	if constexpr (turner::__message_content::has_method_message<Content>)
+	{
+		return std::move(dispatcher).template on<Content>(callable);
+	}
+	else
+	{
+		return dispatcher;
+	}
+}
+
 template <typename First, typename... Rest, typename Dispatcher, typename F>
 auto on_each (Dispatcher dispatcher, const F &callable)
 {
-	auto next = std::move(dispatcher).template on<First>(callable);
+	auto next = on_message<First>(std::move(dispatcher), callable);
 	if constexpr (sizeof...(Rest) == 0)
 	{
 		return next;
@@ -682,26 +701,29 @@ auto on_each (Dispatcher dispatcher, const F &callable)
 	}
 }
 
-template <typename... Message, typename Protocol>
+template <typename... Content, typename Protocol>
 void check_dispatch (const turner::message_reader<Protocol> &reader, std::span<const std::byte> message)
 {
 	auto expected = dispatched::none;
 	auto expected_error = turner::make_error_code(turner::errc::unexpected_message_type);
 	const auto expect = [&]<typename M>()
 	{
-		if (reader.type() == M::type)
+		if constexpr (turner::__message_content::has_method_message<M>)
 		{
-			if (const auto content = reader.template read<M>())
+			if (reader.type() == M::type)
 			{
-				expected = dispatched::message;
-			}
-			else
-			{
-				expected_error = content.error();
+				if (const auto content = reader.template read<M>())
+				{
+					expected = dispatched::message;
+				}
+				else
+				{
+					expected_error = content.error();
+				}
 			}
 		}
 	};
-	(expect.template operator()<Message>(), ...);
+	(expect.template operator()<Content>(), ...);
 	if (expected == dispatched::none)
 	{
 		expected = turner::__method::is_request<Protocol>(reader.type())
@@ -713,17 +735,14 @@ void check_dispatch (const turner::message_reader<Protocol> &reader, std::span<c
 	const auto parsed = valid(Protocol::parse(buffer, message.size()));
 	dispatch_state<Protocol> state{.buffer = buffer, .type = parsed.type(), .id = parsed.transaction_id()};
 
-	on_each<Message...>(turner::message_dispatcher<Protocol>{}, [&state](auto received)
+	on_each<Content...>(turner::message_dispatcher<Protocol>{}, [&state](auto received)
 		{
 			using message_type = typename decltype(received)::message_type;
 			state.called = dispatched::message;
 			require(message_type::type == state.type);
 			const auto content = received.reader().template read<message_type>();
 			require(content.has_value());
-			for_each_field_pair(*received, *content, [](const auto &a, const auto &b)
-			{
-				require(same_field(a, b, [](const auto &x, const auto &y) { return same_value(x, y); }));
-			});
+			require_same_fields(*received, *content);
 			if constexpr (requires
 				{
 					std::move(received).to_failure({.error_code = turner::protocol_errc::bad_request});
@@ -756,5 +775,16 @@ void check_dispatch (const turner::message_reader<Protocol> &reader, std::span<c
 	require(state.called == expected);
 	require(expected == dispatched::message || state.error == expected_error);
 }
+
+template <typename... Content>
+struct contents
+{
+	template <typename Protocol>
+	static void check (const turner::message_reader<Protocol> &reader, std::span<const std::byte> message)
+	{
+		check_contents<Content...>(reader, message);
+		check_dispatch<Content...>(reader, message);
+	}
+};
 
 } // namespace turner_fuzz
