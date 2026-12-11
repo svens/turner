@@ -475,7 +475,6 @@ TEST_CASE("msturn")
 			const auto packet = msturn::parse_mturn_data(bytes, bytes.size());
 			REQUIRE(packet);
 			CHECK(hex(packet->session_id()) == "1112131415161718");
-			CHECK(packet->session_id().data() == bytes.data() + 4);
 			CHECK(hex(packet->payload()) == "616263");
 			CHECK(packet->payload().data() == bytes.data() + 12);
 			CHECK(packet->size() == bytes.size());
@@ -561,23 +560,6 @@ TEST_CASE("msturn")
 			REQUIRE(parsed);
 			CHECK(hex(parsed->session_id()) == "1112131415161718");
 			CHECK(hex(parsed->payload()) == c.payload_hex);
-		}
-
-		SECTION("session id in bytes being written")
-		{
-			const auto id_distance = GENERATE(size_t{12}, size_t{14});
-			CAPTURE(id_distance);
-
-			auto buffer = make_buffer(128);
-			const auto payload = place_payload(buffer, payload_offset, "abc");
-			const auto id_bytes = std::span{buffer}.subspan(payload_offset - id_distance).first<8>();
-			std::ranges::copy(session_id, id_bytes.begin());
-
-			const msturn::mturn_session_id id{id_bytes};
-			CHECK(hex(msturn::make_mturn_data(buffer, id, payload))
-				==
-				"ff10000b" "1112131415161718" "616263"
-			);
 		}
 	}
 

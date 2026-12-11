@@ -221,7 +221,6 @@ void check_frames (std::span<const std::byte> input)
 		require(packet->size() <= buffer.size());
 		const auto first = std::span{buffer}.first(packet->size());
 		require(inside(packet->payload(), first));
-		require(inside(packet->session_id(), first));
 		turner_fuzz::touch(packet->payload());
 		turner_fuzz::touch(packet->session_id());
 	}

@@ -77,7 +77,7 @@ inline void check_view (std::span<const std::byte> view, std::span<const std::by
 template <typename T>
 void check_value (const T &value, std::span<const std::byte> message)
 {
-	if constexpr (std::convertible_to<const T &, std::span<const std::byte>>)
+	if constexpr (std::ranges::borrowed_range<T> && std::convertible_to<const T &, std::span<const std::byte>>)
 	{
 		check_view(value, message);
 	}

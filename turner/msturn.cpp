@@ -49,7 +49,7 @@ constexpr struct
 using __wire::attribute_header_size;
 
 constexpr uint16_t mturn_channel_id = 0xff10;
-constexpr size_t mturn_session_id_size = msturn::mturn_session_id::extent;
+constexpr size_t mturn_session_id_size = sizeof(msturn::mturn_session_id);
 constexpr unsigned frame_kind_shift = 8;
 
 constexpr auto pseudo_tls_hello_start = __wire::bytes("16" "0301" "002d" "01" "000029" "0301");
@@ -246,22 +246,19 @@ pal::result<msturn::mturn_data> msturn::parse_mturn_data (std::span<const std::b
 		return make_unexpected(errc::incomplete);
 	}
 	return mturn_data{
-		buffer.subspan<attribute_header_size, mturn_session_id_size>(),
+		pal::packed_as<mturn_session_id>(buffer.subspan<attribute_header_size, mturn_session_id_size>()),
 		buffer.subspan(mturn_header_size, length - mturn_session_id_size),
 	};
 }
 
 std::span<const std::byte> msturn::make_mturn_data (
 	std::span<std::byte> buffer,
-	mturn_session_id session_id,
+	const mturn_session_id &session_id,
 	std::span<const std::byte> payload) noexcept
 {
-	std::array<std::byte, mturn_session_id_size> id{};
-	std::ranges::copy(session_id, id.begin());
-
 	const auto packet = __wire::frame_around(buffer, payload, mturn_header_size, 0);
 	__wire::type_and_length::write(packet, mturn_channel_id, mturn_session_id_size + payload.size());
-	std::ranges::copy(id, packet.subspan<attribute_header_size, mturn_session_id_size>().begin());
+	pal::packed_as<mturn_session_id>(packet.subspan<attribute_header_size, mturn_session_id_size>()) = session_id;
 	return packet;
 }
 
