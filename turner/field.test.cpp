@@ -708,6 +708,20 @@ TEST_CASE("field")
 			CHECK(required_address == other);
 		}
 
+		SECTION("ordering")
+		{
+			const std::optional<std::chrono::minutes> none;
+			value.lifetime = 60s;
+			CHECK(value.lifetime > none);
+			CHECK(none < value.lifetime);
+			CHECK(value.lifetime < std::optional<std::chrono::minutes>{2min});
+
+			const optional_channel number{1};
+			CHECK(number < optional_bandwidth{2U});
+			CHECK(optional_bandwidth{} < number);
+			CHECK(number > optional_bandwidth{});
+		}
+
 		SECTION("value_or")
 		{
 			CHECK(value.lifetime.value_or(10min) == 600s);
