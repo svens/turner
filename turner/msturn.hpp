@@ -91,13 +91,11 @@ struct msturn
 		return number | __msturn::class_bits[std::to_underlying(type)];
 	}
 
-	/// Return message type of response of class \a Class to request of type \a request_type, which must have
-	/// request class bits
-	template <message_class Class>
-		requires (Class == message_class::success || Class == message_class::failure)
-	[[nodiscard]] static constexpr uint16_t response_type (uint16_t request_type) noexcept
+	/// Return method number of message type \a type: inverse of message_type() for request and success class; for
+	/// failure and indication class, result has bit 0x0010 set
+	[[nodiscard]] static constexpr uint16_t method_number (uint16_t type) noexcept
 	{
-		return request_type | __msturn::class_bits[std::to_underlying(Class)];
+		return type & max_method_number;
 	}
 
 	/// Error code as turner::error_code_value with reason of any length. On write, reason is padded with spaces
@@ -345,6 +343,45 @@ struct msturn
 		}
 	};
 
+	/// Multiplexed TURN session ID. It owns its bytes.
+	using mturn_session_id = std::array<std::byte, 8>;
+
+	/// Multiplexed TURN session ID as its bytes
+	struct mturn_session_id_value
+	{
+		/// Native value type
+		using native_type = mturn_session_id;
+
+		/// Minimum value size on wire
+		static constexpr size_t min_size = sizeof(native_type);
+
+		/// Maximum value size on wire
+		static constexpr size_t max_size = sizeof(native_type);
+
+		/// Return size of \a native on wire
+		[[nodiscard]] static size_t size (const native_type &) noexcept
+		{
+			return max_size;
+		}
+
+		/// Read native value from \a value
+		[[nodiscard]] static pal::result<native_type> read (
+			std::span<const std::byte>,
+			std::span<const std::byte> value) noexcept
+		{
+			return pal::packed_as<native_type>(value.first<max_size>());
+		}
+
+		/// Write \a native into \a value
+		static void write (
+			std::span<const std::byte>,
+			std::span<std::byte> value,
+			const native_type &native) noexcept
+		{
+			pal::packed_as<native_type>(value.first<max_size>()) = native;
+		}
+	};
+
 	/// IP address and port as endpoint_value, IPv6 only: IPv4 address is below \c min_size, so reader and
 	/// writer reject it
 	struct ipv6_endpoint_value: endpoint_value
@@ -439,7 +476,7 @@ struct msturn
 
 	/// Multiplexed TURN Session ID
 	/// \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn/8192de42-81aa-453b-b4f4-77d4889da70e
-	static constexpr auto multiplexed_session_id = attribute<msturn, bytes_value<8>, 0x8095>;
+	static constexpr auto multiplexed_session_id = attribute<msturn, mturn_session_id_value, 0x8095>;
 
 	struct allocate;
 	struct send_request;
@@ -447,6 +484,7 @@ struct msturn
 	struct set_active_destination;
 	struct credentials;
 	struct challenge;
+	struct error;
 	struct error_details;
 	struct diagnostics;
 
@@ -612,19 +650,15 @@ struct msturn
 		std::span<const std::byte> payload
 	) noexcept;
 
-	/// Multiplexed TURN session ID: same type as value of \ref multiplexed_session_id. It refers to bytes it does
-	/// not own.
-	using mturn_session_id = std::span<const std::byte, 8>;
-
 	/// Size of Multiplexed TURN packet header: Channel_ID, length and session ID
-	static constexpr size_t mturn_header_size = __wire::attribute_header_size + mturn_session_id::extent;
+	static constexpr size_t mturn_header_size = __wire::attribute_header_size + sizeof(mturn_session_id);
 
 	/// Validated Multiplexed TURN packet. Created by parse_mturn_data().
 	class mturn_data
 	{
 	public:
 
-		/// Return session ID. It refers to bytes of buffer given to parse_mturn_data().
+		/// Return session ID
 		[[nodiscard]] mturn_session_id session_id () const noexcept
 		{
 			return session_id_;
@@ -647,7 +681,7 @@ struct msturn
 		mturn_session_id session_id_;
 		std::span<const std::byte> payload_;
 
-		mturn_data (mturn_session_id session_id, std::span<const std::byte> payload) noexcept
+		mturn_data (const mturn_session_id &session_id, std::span<const std::byte> payload) noexcept
 			: session_id_{session_id}
 			, payload_{payload}
 		{
@@ -668,10 +702,10 @@ struct msturn
 
 	/// Make Multiplexed TURN packet of \a session_id around \a payload in \a buffer and return it. \a payload must
 	/// refer to bytes of \a buffer, also when empty, be at most 0xffff - 8 bytes and have \ref mturn_header_size
-	/// bytes before it in \a buffer. These are not checked. \a session_id may refer to those bytes.
+	/// bytes before it in \a buffer. \a session_id must not refer to bytes of \a buffer. These are not checked.
 	[[nodiscard]] static std::span<const std::byte> make_mturn_data (
 		std::span<std::byte> buffer,
-		mturn_session_id session_id,
+		const mturn_session_id &session_id,
 		std::span<const std::byte> payload
 	) noexcept;
 
@@ -860,6 +894,16 @@ struct msturn::challenge
 
 	/// Nonce
 	required<msturn::nonce> nonce;
+};
+
+/**
+ * Error code of error response without method failure content
+ * \see https://learn.microsoft.com/openspecs/office_protocols/ms-turn section 3.3.5.1
+ */
+struct msturn::error
+{
+	/// Error Code
+	required<msturn::error_code> error_code;
 };
 
 /**

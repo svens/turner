@@ -115,7 +115,7 @@ void read_msturn_message (const turner::message_reader<msturn> &parsed, std::spa
 		msturn::ms_alternate_mapped_address,
 		msturn::multiplexed_session_id
 	>(parsed, message);
-	turner_fuzz::check_contents<
+	turner_fuzz::contents<
 		msturn::allocate::request,
 		msturn::allocate::success,
 		msturn::allocate::failure,
@@ -128,7 +128,7 @@ void read_msturn_message (const turner::message_reader<msturn> &parsed, std::spa
 		msturn::challenge,
 		msturn::error_details,
 		msturn::diagnostics
-	>(parsed, message);
+	>::check(parsed, message);
 	turner_fuzz::check_unknown<msturn::allocate::request, msturn::credentials, msturn::diagnostics>(parsed);
 	turner_fuzz::check_unknown<msturn::allocate::success, msturn::diagnostics>(parsed);
 	turner_fuzz::check_unknown<
@@ -211,7 +211,6 @@ void check_frames (std::span<const std::byte> input)
 		require(packet->size() <= buffer.size());
 		const auto first = std::span{buffer}.first(packet->size());
 		require(inside(packet->payload(), first));
-		require(inside(packet->session_id(), first));
 		turner_fuzz::touch(packet->payload());
 		turner_fuzz::touch(packet->session_id());
 	}

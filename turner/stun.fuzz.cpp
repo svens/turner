@@ -87,7 +87,7 @@ void read_message (
 		stun::software,
 		stun::alternate_server
 	>(parsed, message);
-	turner_fuzz::check_contents<
+	turner_fuzz::contents<
 		stun::binding::request,
 		stun::binding::success,
 		stun::binding::failure,
@@ -95,7 +95,7 @@ void read_message (
 		stun::credentials,
 		stun::challenge,
 		stun::error_details
-	>(parsed, message);
+	>::check(parsed, message);
 	turner_fuzz::check_unknown<stun::binding::request, stun::credentials>(parsed);
 	turner_fuzz::check_unknown<stun::binding::failure, stun::challenge, stun::error_details>(parsed);
 	turner_fuzz::check_unknown<stun::binding::success>(parsed);

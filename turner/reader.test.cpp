@@ -1021,11 +1021,13 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 		constexpr auto required_text = required_attribute<Protocol>;
 		constexpr auto optional_text = optional_attribute<Protocol>;
 		const std::string long_text(decltype(required_text)::value_type::max_size, 'r');
-		constexpr auto success_type = Protocol::template response_type<turner::message_class::success>(
-			TestType::message_type
+		constexpr auto success_type = Protocol::message_type(
+			Protocol::method_number(TestType::message_type),
+			turner::message_class::success
 		);
-		constexpr auto failure_type = Protocol::template response_type<turner::message_class::failure>(
-			TestType::message_type
+		constexpr auto failure_type = Protocol::message_type(
+			Protocol::method_number(TestType::message_type),
+			turner::message_class::failure
 		);
 
 		struct echo: turner::method<Protocol, 0x001, echo>

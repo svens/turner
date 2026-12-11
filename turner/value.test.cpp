@@ -508,6 +508,19 @@ struct msturn_sequence_number
 	};
 };
 
+struct msturn_mturn_session_id
+{
+	using value_type = turner::msturn::mturn_session_id_value;
+	using native_type = turner::msturn::mturn_session_id;
+	static constexpr size_t min_size = 8;
+	static constexpr size_t max_size = 8;
+
+	static constexpr sample<value_type> samples[] =
+	{
+		{"1112131415161718", turner_test::bytes("1112131415161718")},
+	};
+};
+
 constexpr std::span<const std::byte> no_message;
 constexpr std::byte guard{0xa5};
 
@@ -589,7 +602,8 @@ TEMPLATE_TEST_CASE("value", "",
 	msturn_unknown_attributes,
 	msturn_protocol_version,
 	msturn_service_quality,
-	msturn_sequence_number)
+	msturn_sequence_number,
+	msturn_mturn_session_id)
 {
 	using value_type = typename TestType::value_type;
 

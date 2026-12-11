@@ -39,6 +39,19 @@ struct message
 	static constexpr uint16_t type = Protocol::message_type(Number, Class);
 };
 
+template <typename Protocol, message_class Class>
+	requires (Class == message_class::success || Class == message_class::failure)
+constexpr uint16_t response_type (uint16_t type) noexcept
+{
+	return Protocol::message_type(Protocol::method_number(type), Class);
+}
+
+template <typename Protocol>
+constexpr bool is_request (uint16_t type) noexcept
+{
+	return type == Protocol::message_type(Protocol::method_number(type), message_class::request);
+}
+
 } // namespace __method
 
 /**
@@ -386,19 +399,25 @@ template <typename Content, typename Protocol>
 concept usable = usable_fields<Protocol>(fields<Content>{})
 	&& ((!has_method_message<Content>) || usable_with<base_of<Content>, Protocol>);
 
+template <typename Content, typename... Field>
+constexpr Content empty (field_list<Field...>) noexcept
+{
+	if constexpr (has_method_message<Content>)
+	{
+		return Content{base_of<Content>{}, __field::access::empty<Field>()...};
+	}
+	else
+	{
+		return Content{__field::access::empty<Field>()...};
+	}
+}
+
 template <typename Content, typename Result, typename... Field>
 constexpr Result make () noexcept
 {
 	return std::expected<void, typename Result::error_type>{}.transform([]() noexcept
 	{
-		if constexpr (has_method_message<Content>)
-		{
-			return Content{base_of<Content>{}, __field::access::empty<Field>()...};
-		}
-		else
-		{
-			return Content{__field::access::empty<Field>()...};
-		}
+		return empty<Content>(field_list<Field...>{});
 	});
 }
 

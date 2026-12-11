@@ -30,6 +30,9 @@
 namespace turner
 {
 
+template <typename Protocol, typename... H>
+class message_dispatcher;
+
 namespace __reader
 {
 
@@ -95,7 +98,7 @@ template <typename... Attribute, typename Attributes, size_t... I>
 			}
 			return true;
 		};
-		static_cast<void>((read_first.template operator()<I, Attribute>() || ...));
+		std::ignore = (read_first.template operator()<I, Attribute>() || ...);
 		if (remaining == 0)
 		{
 			break;
@@ -161,7 +164,8 @@ template <size_t Index, typename Field>
 }
 
 template <typename Content, typename Attributes, typename... Field, size_t... I>
-[[nodiscard]] pal::result<Content> read_content (
+[[nodiscard]] pal::result<void> read_fields (
+	Content &content,
 	std::span<const std::byte> message,
 	Attributes attributes,
 	__message_content::field_list<Field...>,
@@ -169,7 +173,7 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 {
 	if constexpr (sizeof...(Field) == 0)
 	{
-		return __message_content::make<Content, pal::result<Content>>();
+		return {};
 	}
 	else
 	{
@@ -177,9 +181,8 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 		constexpr uint32_t required = ((__field::is_required<Field> ? uint32_t{1} << I : 0) | ...);
 		constexpr bool any_repeated = (__field::is_repeated<Field> || ...);
 
-		auto result = __message_content::make<Content, pal::result<Content>, Field...>();
-		const auto status = __message_content::apply_members<sizeof...(Field)>(
-			*result,
+		return __message_content::apply_members<sizeof...(Field)>(
+			content,
 			[&attributes, message](Field &...field) noexcept
 			{
 				uint32_t found = 0;
@@ -193,7 +196,7 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 							break;
 						}
 					}
-					static_cast<void>((read_field<I>(field, found, attribute, message, status) || ...));
+					std::ignore = (read_field<I>(field, found, attribute, message, status) || ...);
 					if (!status && status.error() != errc::too_many_attributes)
 					{
 						return status;
@@ -206,12 +209,22 @@ template <typename Content, typename Attributes, typename... Field, size_t... I>
 				return status;
 			}
 		);
-		if (!status)
-		{
-			result = pal::unexpected{status.error()};
-		}
-		return result;
 	}
+}
+
+template <typename Content, typename Attributes, typename... Field, size_t... I>
+[[nodiscard]] pal::result<Content> read_content (
+	std::span<const std::byte> message,
+	Attributes attributes,
+	__message_content::field_list<Field...> fields,
+	std::index_sequence<I...> indices) noexcept
+{
+	auto result = __message_content::make<Content, pal::result<Content>, Field...>();
+	if (const auto status = read_fields(*result, message, attributes, fields, indices); !status)
+	{
+		result = pal::unexpected{status.error()};
+	}
+	return result;
 }
 
 template <typename... Field>
@@ -495,9 +508,7 @@ public:
 	///
 	/// Request and everything read from it are invalid after the call, also if writer later fails. For a fallback
 	/// response, copy transaction_id() beforehand and start a message_writer with it and failure content of the
-	/// method, or, for standalone content, also copy type() and start with
-	/// <tt>Protocol::response_type<message_class::failure>(type)</tt>. Hold reader by value so that its later use
-	/// is reported as use after move.
+	/// method. Hold reader by value so that its later use is reported as use after move.
 	template <message_content Content>
 		requires __message_content::usable<Content, Protocol>
 			&& __message_content::has_method_message<Content>
@@ -589,7 +600,7 @@ private:
 	template <message_class Class, typename Content>
 	[[nodiscard]] message_writer<Protocol> start_response (const Content &content) const noexcept
 	{
-		message_writer<Protocol> writer{buffer_, Protocol::template response_type<Class>(type())};
+		message_writer<Protocol> writer{buffer_, __method::response_type<Protocol, Class>(type())};
 		writer.write_fields(content);
 		return writer;
 	}
@@ -614,7 +625,22 @@ private:
 		return types;
 	}
 
+	template <typename Content>
+	[[nodiscard]] pal::result<void> read_into (Content &content) const noexcept
+	{
+		return __reader::read_fields(
+			content,
+			message(),
+			wire_attributes(),
+			__message_content::fields<Content>{},
+			std::make_index_sequence<__message_content::field_count<Content>()>{}
+		);
+	}
+
 	friend Protocol;
+
+	template <typename, typename...>
+	friend class message_dispatcher;
 };
 
 } // namespace turner

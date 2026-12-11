@@ -130,7 +130,7 @@ template <typename... Attribute>
 using protocol_of = typename most_derived<typename Attribute::protocol_type...>::type;
 
 template <uint16_t... Type>
-constexpr bool distinct () noexcept
+consteval bool distinct () noexcept
 {
 	constexpr std::array<uint16_t, sizeof...(Type)> types{Type...};
 	for (size_t i = 0; i < types.size(); ++i)

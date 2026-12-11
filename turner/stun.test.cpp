@@ -62,6 +62,7 @@ static_assert(startable<stun, stun::binding::failure>);
 static_assert(startable<stun, stun::binding::indication>);
 static_assert(appendable<stun, stun::credentials>);
 static_assert(appendable<stun, stun::challenge>);
+static_assert(appendable<stun, stun::error>);
 static_assert(appendable<stun, stun::error_details>);
 
 static_assert(startable<turner::turn, stun::binding::request>);
@@ -70,6 +71,7 @@ static_assert(startable<turner::turn, stun::binding::failure>);
 static_assert(startable<turner::turn, stun::binding::indication>);
 static_assert(appendable<turner::turn, stun::credentials>);
 static_assert(appendable<turner::turn, stun::challenge>);
+static_assert(appendable<turner::turn, stun::error>);
 static_assert(appendable<turner::turn, stun::error_details>);
 
 static_assert(stun::binding::request::type == 0x0001);

@@ -143,7 +143,9 @@ static_assert(
 static_assert(
 	declared_as<turner::msturn::ms_alternate_mapped_address, turner::msturn, turner::msturn::ipv6_endpoint_value>
 );
-static_assert(declared_as<turner::msturn::multiplexed_session_id, turner::msturn, turner::bytes_value<8>>);
+static_assert(
+	declared_as<turner::msturn::multiplexed_session_id, turner::msturn, turner::msturn::mturn_session_id_value>
+);
 
 static_assert(turner::usable_with<decltype(turner::stun::username), turner::turn>);
 static_assert(!turner::usable_with<decltype(turner::turn::lifetime), turner::stun>);
