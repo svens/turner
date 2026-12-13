@@ -42,7 +42,7 @@ foreach(source IN LISTS
     turner_simple_client_sources
     turner_simple_client_test_sources
     turner_fuzz_sources
-    turner_app_server_sources
+    turner_app_relay_sources
 )
     file(READ "${project_root}/${source}" content)
     string(LENGTH "${content}" length)

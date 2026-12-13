@@ -54,8 +54,8 @@ endif()
 if(TURNER_APPS)
 	include(app/list.cmake)
 
-	add_executable(turner-server ${turner_app_server_sources})
-	target_link_libraries(turner-server PRIVATE turner_cxx_warnings turner::server)
+	add_executable(turner-relay ${turner_app_relay_sources})
+	target_link_libraries(turner-relay PRIVATE turner_cxx_warnings turner::server)
 endif()
 
 if(PROJECT_IS_TOP_LEVEL)
