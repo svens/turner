@@ -8,6 +8,7 @@ set(_cov_ignore
     "-ignore-filename-regex=.*(test|bench)\\.(cpp|hpp)$"
     "-ignore-filename-regex=.*\\.build/.*"
     "-ignore-filename-regex=.*/pal/.*"
+    "-ignore-filename-regex=.*/app/server_test/.*"
 )
 
 macro(coverage_collect)
@@ -21,7 +22,7 @@ macro(coverage_collect)
     endif()
 
     set(_cov_build_dir "${_cov_root}/.build/${_cov_preset}")
-    set(_cov_binary "${_cov_build_dir}/turner_test")
+    set(_cov_binary "${_cov_build_dir}/turner-test")
     set(_cov_profdata "${_cov_build_dir}/coverage.profdata")
 
     file(GLOB _old_profraw "${_cov_build_dir}/turner_test-*.profraw")
@@ -64,6 +65,7 @@ function(coverage_process)
     execute_process(
         COMMAND ${_cov_llvm_cov} ${_CP_UNPARSED_ARGUMENTS}
             "${_cov_binary}"
+            "-object=${_cov_build_dir}/turner-server_test"
             "-instr-profile=${_cov_profdata}"
             ${_cov_ignore}
         ${_extra}

@@ -10,6 +10,20 @@
 namespace turner::server
 {
 
+namespace __static_config
+{
+
+template <typename T>
+concept clock = requires
+{
+	typename T::rep;
+	typename T::period;
+	typename T::duration;
+	typename T::time_point;
+};
+
+} // namespace __static_config
+
 /// Compile-time configuration of the server. A deployment derives from it and hides the members it changes.
 struct static_config
 {

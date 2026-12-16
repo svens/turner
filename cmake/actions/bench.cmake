@@ -35,7 +35,7 @@ if(result)
 endif()
 
 execute_process(
-    COMMAND "${build_dir}/turner_test${exe_suffix}" "[!benchmark]" --order decl --benchmark-samples 200
+    COMMAND "${build_dir}/turner-test${exe_suffix}" "[!benchmark]" --order decl --benchmark-samples 200
     WORKING_DIRECTORY "${build_dir}"
     RESULT_VARIABLE result
 )

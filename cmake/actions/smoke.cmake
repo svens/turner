@@ -36,10 +36,19 @@ if(result)
 endif()
 
 execute_process(
-    COMMAND "${build_dir}/turner_test${exe_suffix}" --skip-benchmarks
+    COMMAND "${build_dir}/turner-test${exe_suffix}" --skip-benchmarks
     WORKING_DIRECTORY "${build_dir}"
     RESULT_VARIABLE result
 )
 if(result)
     message(FATAL_ERROR "Tests failed")
+endif()
+
+execute_process(
+    COMMAND "${build_dir}/turner-server_test${exe_suffix}" --skip-benchmarks
+    WORKING_DIRECTORY "${build_dir}"
+    RESULT_VARIABLE result
+)
+if(result)
+    message(FATAL_ERROR "Server tests failed")
 endif()

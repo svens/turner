@@ -27,9 +27,12 @@ jobs:
       - name: Test results
         if: ${{ !cancelled() }}
         run: |
-          .build/linux-clang-coverage/turner_test \
+          .build/linux-clang-coverage/turner-test \
             --skip-benchmarks \
             --reporter junit::out=junit.xml
+          .build/linux-clang-coverage/turner-server_test \
+            --skip-benchmarks \
+            --reporter junit::out=junit-server.xml
 
       - name: Upload to Codecov
         uses: codecov/codecov-action@v5
@@ -41,6 +44,6 @@ jobs:
         if: ${{ !cancelled() }}
         uses: codecov/codecov-action@v5
         with:
-          files: junit.xml
+          files: junit.xml,junit-server.xml
           report_type: test_results
           token: ${{ secrets.CODECOV_TOKEN }}
