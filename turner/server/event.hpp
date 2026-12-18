@@ -8,6 +8,8 @@
  * input.
  */
 
+#include <turner/server/id.hpp>
+#include <pal/net/ip/tcp.hpp>
 #include <pal/net/ip/udp.hpp>
 #include <cstddef>
 #include <span>
@@ -43,8 +45,82 @@ struct service_datagram
 	/// Received bytes, inside \a buffer
 	std::span<std::byte> payload;
 
-	/// Action after a service datagram input
-	using action = std::variant<ignore, reply>;
+	/// Result of a service datagram input
+	struct result
+	{
+		/// Action to carry out
+		std::variant<ignore, reply> action;
+	};
+};
+
+/// Stream connection accepted on a service socket, opened on its first received bytes
+struct service_stream_opened
+{
+	/// Service socket's local endpoint
+	pal::net::ip::tcp::endpoint local;
+
+	/// Client's endpoint
+	pal::net::ip::tcp::endpoint remote;
+
+	/// Stream accepted: the host keeps the connection open
+	struct accept
+	{
+		/// Client channel of the opened stream
+		client_channel_id channel;
+	};
+
+	/// Stream refused: the host closes the connection
+	struct refuse
+	{
+	};
+
+	/// Result of a stream opened input
+	struct result
+	{
+		/// Action to carry out
+		std::variant<accept, refuse> action;
+	};
+};
+
+/// Bytes received on an opened service stream
+struct service_stream_data
+{
+	/// Client channel of the stream
+	client_channel_id channel;
+
+	/// Received bytes not consumed yet, oldest first; non-empty
+	std::span<std::byte> received;
+
+	/// Number of bytes at the start of \a received the server is done with: the host drops them
+	struct consumed
+	{
+		/// Number of bytes
+		std::size_t size;
+	};
+
+	/// Number of bytes from the start of \a received the server needs before the next stream data input
+	struct needed
+	{
+		/// Number of bytes
+		std::size_t size;
+	};
+
+	/// Result of a stream data input
+	struct result
+	{
+		/// Action to carry out
+		std::variant<ignore, reply> action;
+
+		/// Bytes consumed or needed
+		std::variant<consumed, needed> size;
+	};
+};
+
+/// Service stream connection closed by the client
+struct service_stream_closed
+{
+	/// Client channel of the stream
+	client_channel_id channel;
 };
 
 } // namespace turner::server

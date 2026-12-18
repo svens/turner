@@ -10,8 +10,8 @@
 namespace turner::server_test
 {
 
-/// Recorded actions of input \a Event, oldest first
+/// Recorded results of input \a Event, oldest first
 template <typename Event>
-using recording = std::vector<typename Event::action>;
+using recording = std::vector<typename Event::result>;
 
 } // namespace turner::server_test

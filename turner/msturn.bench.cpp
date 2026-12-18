@@ -410,9 +410,7 @@ TEST_CASE("msturn/tcp_allocate", "[!benchmark]")
 
 TEST_CASE("msturn/tcp_data", "[!benchmark]")
 {
-	std::vector<std::byte> buffer(msturn::frame_header_size + payload_size);
-	const auto payload = std::span{buffer}.subspan(msturn::frame_header_size);
-	const auto message = owned(msturn::make_frame(buffer, msturn::frame_kind::data, payload));
+	const auto message = turner_test::framed(std::vector<std::byte>(payload_size), msturn::frame_kind::data);
 
 	BENCHMARK("parse")
 	{

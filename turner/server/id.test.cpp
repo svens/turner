@@ -27,9 +27,14 @@ TEMPLATE_TEST_CASE("id", "", client_channel_id, peer_channel_id, allocation_id)
 		STATIC_CHECK(std::is_trivially_copyable_v<TestType>);
 	}
 
-	SECTION("not constructible from index and generation")
+	SECTION("fields")
 	{
-		STATIC_CHECK_FALSE(std::is_constructible_v<TestType, uint16_t, uint16_t>);
+		constexpr TestType id{{.index = 1, .generation = 2}};
+		STATIC_CHECK(id.index() == 1);
+		STATIC_CHECK(id != TestType{});
+		STATIC_CHECK(id == TestType{{.index = 1, .generation = 2}});
+		STATIC_CHECK(id != TestType{{.index = 1, .generation = 3}});
+		STATIC_CHECK_FALSE(std::is_convertible_v<typename TestType::fields, TestType>);
 	}
 }
 

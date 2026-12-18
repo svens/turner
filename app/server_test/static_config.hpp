@@ -7,6 +7,7 @@
 
 #include <turner/server/static_config.hpp>
 #include <chrono>
+#include <cstdint>
 
 namespace turner::server_test
 {
@@ -32,6 +33,9 @@ struct static_config: server::static_config
 {
 	/// Fake clock
 	using clock_type = clock;
+
+	/// Few enough for a scenario to reach
+	static constexpr uint16_t max_client_channels = 3;
 };
 
 } // namespace turner::server_test

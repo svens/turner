@@ -9,6 +9,7 @@
 #include <turner/__wire.hpp>
 #include <turner/error.hpp>
 #include <turner/integrity.hpp>
+#include <turner/msturn.hpp>
 #include <turner/reader.hpp>
 #include <turner/value.hpp>
 #include <pal/net/ip/address_v4.hpp>
@@ -25,6 +26,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -52,6 +54,17 @@ inline std::vector<std::byte> to_bytes (std::string_view hex)
 		result[i] = static_cast<std::byte>((high << 4) | low);
 	}
 	return result;
+}
+
+inline std::vector<std::byte> framed (
+	std::span<const std::byte> message,
+	turner::msturn::frame_kind kind = turner::msturn::frame_kind::control)
+{
+	std::vector<std::byte> buffer(turner::msturn::frame_header_size + message.size());
+	const auto payload = std::span{buffer}.subspan(turner::msturn::frame_header_size);
+	std::ranges::copy(message, payload.begin());
+	std::ignore = turner::msturn::make_frame(buffer, kind, payload);
+	return buffer;
 }
 
 namespace rfc5769
@@ -321,6 +334,12 @@ inline constexpr auto set_active_destination_request_0x8028 = bytes(
 	"00060010" "2112a442" "01020304" "05060708" "090a0b0c"
 	"000f0004" "72c64bc6"
 	"80280004" "deadbeef"
+);
+
+inline constexpr auto pseudo_tls_client_hello = bytes(
+	"16" "0301" "002d" "01" "000029" "0301"
+	"11121314" "2122232425262728" "3132333435363738" "4142434445464748" "51525354"
+	"00" "0002" "0018" "01" "00"
 );
 
 } // namespace msturn_message

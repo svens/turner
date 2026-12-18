@@ -196,17 +196,11 @@ constexpr payload_case payload_cases[] =
 	{"abcd", "61626364", "001c", "0028", "00130004" "61626364", "0004", "000c"},
 };
 
-constexpr auto pseudo_tls_client_hello = turner_test::bytes(
-	"16" "0301" "002d" "01" "000029" "0301"
-	"11121314" "21222324252627283132333435363738414243444546474851525354"
-	"00" "0002" "0018" "01" "00"
-);
-
 TEST_CASE("msturn")
 {
 	SECTION("parse_pseudo_tls")
 	{
-		const std::span<const std::byte> hello{pseudo_tls_client_hello};
+		const std::span<const std::byte> hello{turner_test::msturn_message::pseudo_tls_client_hello};
 
 		SECTION("whole")
 		{

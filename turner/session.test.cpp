@@ -19,17 +19,6 @@ using turner_test::buffer_of;
 static_assert(std::same_as<decltype(sniff({}, transport::stream)), session_protocol>);
 static_assert(noexcept(sniff({}, transport::stream)));
 
-constexpr auto framed_message_header = turner_test::bytes("02000000");
-
-std::vector<std::byte> framed (std::span<const std::byte> message)
-{
-	auto stream = buffer_of(framed_message_header);
-	stream[2] = static_cast<std::byte>(message.size() >> 8);
-	stream[3] = static_cast<std::byte>(message.size());
-	stream.insert(stream.end(), message.begin(), message.end());
-	return stream;
-}
-
 TEST_CASE("sniff")
 {
 	const auto &stun_request = turner_test::rfc5769::request;
@@ -98,7 +87,7 @@ TEST_CASE("sniff")
 		{
 			return sniff(bytes, transport::stream);
 		};
-		const auto msturn_stream = framed(msturn_request);
+		const auto msturn_stream = turner_test::framed(msturn_request);
 
 		SECTION("stun prefixes")
 		{

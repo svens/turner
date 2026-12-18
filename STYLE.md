@@ -37,7 +37,10 @@ Rules covering cases the baseline does not.
 ### 2.3 Line breaking
 
 1. Break only to stay within the column limit. Break after the opening `(`, one argument per line, closing `)` on its
-   own line. Exception: a function definition joins `)` to the last parameter so the brace stands alone.
+   own line. Exceptions: a function definition joins `)` to the last parameter so the brace stands alone; a call
+   whose last argument is a braced initializer keeps the other arguments and the initializer's type, if the language
+   requires one, on the call line, opens the brace on its own line at the statement's indent, puts each member on its
+   own line with a trailing comma, and closes with `});`, the same shape as a trailing lambda.
 2. Lead a continuation with its operator; one operand per line in a broken chain. Put the trailing `;` of a broken
    expression on its own line, aligned with the statement it terminates.
 3. Constructor initializer and inheritance lists start on their own line, indented one tab, each entry led by a comma.
