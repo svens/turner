@@ -822,7 +822,11 @@ struct turn
 
 	static method::success success ()
 	{
-		return {.lifetime = 600s, .xor_mapped_address = peer_address};
+		return
+		{
+			.lifetime = 600s,
+			.xor_mapped_address = peer_address,
+		};
 	}
 
 	static void check (const method::success &content)
@@ -852,7 +856,11 @@ struct msturn
 
 	static method::success success ()
 	{
-		return {.lifetime = 600s, .xor_mapped_address = peer_address};
+		return
+		{
+			.lifetime = 600s,
+			.xor_mapped_address = peer_address,
+		};
 	}
 
 	static void check (const method::success &content)

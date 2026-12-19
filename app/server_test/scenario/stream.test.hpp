@@ -14,11 +14,11 @@
 namespace turner::server_test
 {
 
-inline std::size_t needed (const server::service_stream_data::result &result)
+inline std::size_t need_more (const server::service_stream_data::result &result)
 {
-	const auto *size = std::get_if<server::service_stream_data::needed>(&result.size);
+	const auto *size = std::get_if<server::service_stream_data::need_more>(&result.size);
 	REQUIRE(size != nullptr);
-	return size->size;
+	return size->total_size;
 }
 
 } // namespace turner::server_test

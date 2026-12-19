@@ -262,11 +262,12 @@ TEST_CASE("msturn")
 
 	SECTION("peek")
 	{
+		using turner_test::msturn_message::mturn_packet;
+
 		static constexpr auto minimal_message = turner_test::bytes(
 			"00060008" "2112a442" "01020304" "05060708" "090a0b0c"
 			"000f0004" "72c64bc6"
 		);
-		static constexpr auto mturn_packet = turner_test::bytes("ff10000b" "1112131415161718" "616263");
 
 		SECTION("message")
 		{

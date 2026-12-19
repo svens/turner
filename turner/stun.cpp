@@ -92,7 +92,11 @@ struct integrity_offsets
 		if (next + stun::header_size < message.size()
 			&& attribute_at(message, next).type == message_integrity_sha256.type)
 		{
-			return {.sha1 = attributes_end, .sha256 = next};
+			return
+			{
+				.sha1 = attributes_end,
+				.sha256 = next,
+			};
 		}
 		return {.sha1 = attributes_end};
 	}

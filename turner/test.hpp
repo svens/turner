@@ -336,6 +336,8 @@ inline constexpr auto set_active_destination_request_0x8028 = bytes(
 	"80280004" "deadbeef"
 );
 
+inline constexpr auto mturn_packet = bytes("ff10000b" "1112131415161718" "616263");
+
 inline constexpr auto pseudo_tls_client_hello = bytes(
 	"16" "0301" "002d" "01" "000029" "0301"
 	"11121314" "2122232425262728" "3132333435363738" "4142434445464748" "51525354"
@@ -544,7 +546,13 @@ std::string hex (const Message &message)
 inline turner::integrity_credentials integrity_credentials () noexcept
 {
 	namespace m = integrity_message;
-	return {.username = m::username, .realm = m::realm, .nonce = m::nonce, .password = m::password};
+	return
+	{
+		.username = m::username,
+		.realm = m::realm,
+		.nonce = m::nonce,
+		.password = m::password,
+	};
 }
 
 template <typename Protocol>

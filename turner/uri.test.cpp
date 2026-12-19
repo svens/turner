@@ -65,7 +65,13 @@ constexpr uri_view stun (
 	port_type port = port_type::stun,
 	transport t = transport::datagram) noexcept
 {
-	return {.scheme = uri_scheme::stun, .host = host, .port = port, .transport = t};
+	return
+	{
+		.scheme = uri_scheme::stun,
+		.host = host,
+		.port = port,
+		.transport = t,
+	};
 }
 
 constexpr uri_view stuns (
@@ -73,7 +79,13 @@ constexpr uri_view stuns (
 	port_type port = port_type::stuns,
 	transport t = transport::stream) noexcept
 {
-	return {.scheme = uri_scheme::stuns, .host = host, .port = port, .transport = t};
+	return
+	{
+		.scheme = uri_scheme::stuns,
+		.host = host,
+		.port = port,
+		.transport = t,
+	};
 }
 
 constexpr uri_view turn (
@@ -81,7 +93,13 @@ constexpr uri_view turn (
 	port_type port = port_type::turn,
 	transport t = transport::datagram) noexcept
 {
-	return {.scheme = uri_scheme::turn, .host = host, .port = port, .transport = t};
+	return
+	{
+		.scheme = uri_scheme::turn,
+		.host = host,
+		.port = port,
+		.transport = t,
+	};
 }
 
 constexpr uri_view turns (
@@ -89,7 +107,13 @@ constexpr uri_view turns (
 	port_type port = port_type::turns,
 	transport t = transport::stream) noexcept
 {
-	return {.scheme = uri_scheme::turns, .host = host, .port = port, .transport = t};
+	return
+	{
+		.scheme = uri_scheme::turns,
+		.host = host,
+		.port = port,
+		.transport = t,
+	};
 }
 
 constexpr auto h = reg_name("h");

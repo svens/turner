@@ -98,11 +98,11 @@ struct service_stream_data
 		std::size_t size;
 	};
 
-	/// Number of bytes from the start of \a received the server needs before the next stream data input
-	struct needed
+	/// The server needs more bytes before the next stream data input
+	struct need_more
 	{
-		/// Number of bytes
-		std::size_t size;
+		/// Number of bytes needed from the start of \a received, those already received included
+		std::size_t total_size;
 	};
 
 	/// Result of a stream data input
@@ -111,8 +111,8 @@ struct service_stream_data
 		/// Action to carry out
 		std::variant<ignore, reply> action;
 
-		/// Bytes consumed or needed
-		std::variant<consumed, needed> size;
+		/// Bytes consumed, or more bytes needed
+		std::variant<consumed, need_more> size;
 	};
 };
 

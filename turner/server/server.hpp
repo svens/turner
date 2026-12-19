@@ -58,6 +58,12 @@ private:
 
 	void close (client_channel_id channel) noexcept;
 
+	auto on_stun_datagram (const time_point &now, const service_datagram &input) noexcept
+		-> service_datagram::result;
+
+	auto on_msturn_datagram (const time_point &now, const service_datagram &input) noexcept
+		-> service_datagram::result;
+
 	auto on_stun_stream_data (const time_point &now, const service_stream_data &input) noexcept
 		-> service_stream_data::result;
 
@@ -76,8 +82,18 @@ template <typename Host, typename StaticConfig>
 auto server<Host, StaticConfig>::on (const time_point &now, const service_datagram &input) noexcept
 	-> service_datagram::result
 {
-	std::ignore = now;
-	std::ignore = input;
+	switch (sniff(input.payload, transport::datagram))
+	{
+		case session_protocol::stun:
+			return on_stun_datagram(now, input);
+
+		case session_protocol::msturn:
+			return on_msturn_datagram(now, input);
+
+		case session_protocol::need_more:
+		case session_protocol::other:
+			break;
+	}
 	return {.action = ignore{}};
 }
 
@@ -104,22 +120,33 @@ auto server<Host, StaticConfig>::on (const time_point &now, const service_stream
 	if (session.protocol == session_protocol::need_more)
 	{
 		session.protocol = sniff(input.received, transport::stream);
-		if (session.protocol == session_protocol::need_more)
-		{
-			return {.action = ignore{}, .size = service_stream_data::needed{input.received.size() + 1}};
-		}
-		if (session.protocol == session_protocol::other)
-		{
-			close(input.channel);
-			return {.action = ignore{}, .size = service_stream_data::consumed{input.received.size()}};
-		}
 	}
 
-	if (session.protocol == session_protocol::stun)
+	switch (session.protocol)
 	{
-		return on_stun_stream_data(now, input);
+		case session_protocol::stun:
+			return on_stun_stream_data(now, input);
+
+		case session_protocol::msturn:
+			return on_msturn_stream_data(now, input);
+
+		case session_protocol::need_more:
+			return
+			{
+				.action = ignore{},
+				.size = service_stream_data::need_more{.total_size = input.received.size() + 1},
+			};
+
+		case session_protocol::other:
+			break;
 	}
-	return on_msturn_stream_data(now, input);
+	close(input.channel);
+
+	return
+	{
+		.action = ignore{},
+		.size = service_stream_data::consumed{input.received.size()},
+	};
 }
 
 template <typename Host, typename StaticConfig>
@@ -137,11 +164,33 @@ void server<Host, StaticConfig>::close (client_channel_id channel) noexcept
 }
 
 template <typename Host, typename StaticConfig>
+auto server<Host, StaticConfig>::on_stun_datagram (const time_point &now, const service_datagram &input) noexcept
+	-> service_datagram::result
+{
+	std::ignore = now;
+	std::ignore = input;
+	return {.action = ignore{}};
+}
+
+template <typename Host, typename StaticConfig>
+auto server<Host, StaticConfig>::on_msturn_datagram (const time_point &now, const service_datagram &input) noexcept
+	-> service_datagram::result
+{
+	std::ignore = now;
+	std::ignore = input;
+	return {.action = ignore{}};
+}
+
+template <typename Host, typename StaticConfig>
 auto server<Host, StaticConfig>::on_stun_stream_data (const time_point &now, const service_stream_data &input) noexcept
 	-> service_stream_data::result
 {
 	std::ignore = now;
-	return {.action = ignore{}, .size = service_stream_data::consumed{input.received.size()}};
+	return
+	{
+		.action = ignore{},
+		.size = service_stream_data::consumed{input.received.size()},
+	};
 }
 
 template <typename Host, typename StaticConfig>
@@ -151,7 +200,11 @@ auto server<Host, StaticConfig>::on_msturn_stream_data (
 	-> service_stream_data::result
 {
 	std::ignore = now;
-	return {.action = ignore{}, .size = service_stream_data::consumed{input.received.size()}};
+	return
+	{
+		.action = ignore{},
+		.size = service_stream_data::consumed{input.received.size()},
+	};
 }
 
 } // namespace turner::server

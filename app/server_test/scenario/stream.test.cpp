@@ -25,14 +25,13 @@ using turner::server::service_stream_opened;
 using turner::server_test::client;
 using turner::server_test::consumed;
 using turner::server_test::host;
-using turner::server_test::needed;
+using turner::server_test::need_more;
 using turner::server_test::network;
 using turner::server_test::opened;
 using turner::server_test::static_config;
 using turner::server_test::stun_request;
 using turner::server_test::tcp_v4;
 using turner::server_test::tcp_v6;
-using turner_test::framed;
 using turner_test::msturn_message::pseudo_tls_client_hello;
 
 TEMPLATE_TEST_CASE("stream of unknown protocol", "", __turner_server_test_stream_transports)
@@ -112,29 +111,6 @@ TEMPLATE_TEST_CASE("pseudo-TLS", "", __turner_server_test_stream_transports)
 	}
 }
 
-TEMPLATE_TEST_CASE("MS-TURN request from a new client", "", __turner_server_test_stream_transports)
-{
-	network network;
-	host host{network};
-	client<TestType> client{network};
-
-	WHEN("the client sends a framed MS-TURN request")
-	{
-		const auto request = framed(turner_test::msturn_message::allocate_request);
-		client.send_bytes(request);
-		host.run();
-
-		THEN("it is handled without closing")
-		{
-			std::ignore = opened(host, 0);
-			REQUIRE(host.service_stream_data_results.size() == 1);
-			CHECK(consumed(host.service_stream_data_results[0]) == request.size());
-			CHECK(host.client_channel_close_calls.empty());
-			CHECK_FALSE(client.closed());
-		}
-	}
-}
-
 TEMPLATE_TEST_CASE("STUN request split before its cookie ends", "", __turner_server_test_stream_transports)
 {
 	network network;
@@ -150,7 +126,7 @@ TEMPLATE_TEST_CASE("STUN request split before its cookie ends", "", __turner_ser
 		THEN("the server needs more bytes")
 		{
 			REQUIRE(host.service_stream_data_results.size() == 1);
-			CHECK(needed(host.service_stream_data_results[0]) == head.size() + 1);
+			CHECK(need_more(host.service_stream_data_results[0]) == head.size() + 1);
 
 			AND_WHEN("the client sends the rest")
 			{

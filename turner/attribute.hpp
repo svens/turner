@@ -250,7 +250,11 @@ public:
 	[[nodiscard]] wire_attribute operator* () const noexcept
 	{
 		const auto &h = header();
-		return {.type = h.type, .value = attributes_.subspan(sizeof(h), h.length)};
+		return
+		{
+			.type = h.type,
+			.value = attributes_.subspan(sizeof(h), h.length),
+		};
 	}
 
 	/// Return current attribute, for member access

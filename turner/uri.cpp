@@ -135,12 +135,20 @@ struct writer
 
 std::from_chars_result invalid_input (const char *first) noexcept
 {
-	return {.ptr = first, .ec = std::errc::invalid_argument};
+	return
+	{
+		.ptr = first,
+		.ec = std::errc::invalid_argument,
+	};
 }
 
 std::to_chars_result fail (char *last, std::errc ec) noexcept
 {
-	return {.ptr = last, .ec = ec};
+	return
+	{
+		.ptr = last,
+		.ec = ec,
+	};
 }
 
 } // namespace
@@ -193,7 +201,11 @@ std::from_chars_result uri_view::from_chars (const char *first, const char *last
 		return invalid_input(first);
 	}
 
-	return {.ptr = last, .ec = {}};
+	return
+	{
+		.ptr = last,
+		.ec = {},
+	};
 }
 
 std::to_chars_result uri_view::to_chars (char *first, char *last) const noexcept
@@ -215,7 +227,11 @@ std::to_chars_result uri_view::to_chars (char *first, char *last) const noexcept
 	{
 		return fail(last, std::errc::value_too_large);
 	}
-	return {.ptr = out.ptr, .ec = {}};
+	return
+	{
+		.ptr = out.ptr,
+		.ec = {},
+	};
 }
 
 size_t uri_view::max_size () const noexcept
