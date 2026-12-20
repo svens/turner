@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <system_error>
 #include <tuple>
 #include <type_traits>
@@ -24,6 +25,23 @@ namespace turner
 
 template <typename Protocol, typename... H>
 class message_dispatcher;
+
+namespace __dispatcher
+{
+
+template <typename Protocol, typename Message, typename Method>
+concept has_success = std::same_as<__message_content::base_of<Message>, typename Method::request_type>
+	&& message_content<typename Method::success>
+	&& __message_content::usable<typename Method::success, Protocol>
+	&& std::same_as<__message_content::base_of<typename Method::success>, typename Method::success_type>;
+
+template <typename Protocol, typename Message, typename Method>
+concept has_failure = std::same_as<__message_content::base_of<Message>, typename Method::request_type>
+	&& message_content<typename Method::failure>
+	&& __message_content::usable<typename Method::failure, Protocol>
+	&& std::same_as<__message_content::base_of<typename Method::failure>, typename Method::failure_type>;
+
+} // namespace __dispatcher
 
 /**
  * \a Message read from validated \a Protocol message, with the message reader. Move-only. Refers to content held by
@@ -75,16 +93,22 @@ public:
 	/// after the call.
 	template <typename Method = method_type>
 		requires std::same_as<Method, method_type>
-			&& std::same_as<__message_content::base_of<Message>, typename Method::request_type>
-			&& message_content<typename Method::success>
-			&& __message_content::usable<typename Method::success, Protocol>
-			&& std::same_as<
-				__message_content::base_of<typename Method::success>,
-				typename Method::success_type
-			>
+			&& __dispatcher::has_success<Protocol, Message, Method>
 	[[nodiscard]] message_writer<Protocol> to_success (const typename Method::success &content) && noexcept
 	{
 		return std::move(reader_).to_response(content);
+	}
+
+	/// As to_success(const typename Method::success &), with the response written into \a target, as
+	/// message_reader::to_response(std::span<std::byte>, const Content &)
+	template <typename Method = method_type>
+		requires std::same_as<Method, method_type>
+			&& __dispatcher::has_success<Protocol, Message, Method>
+	[[nodiscard]] message_writer<Protocol> to_success (
+		std::span<std::byte> target,
+		const typename Method::success &content) && noexcept
+	{
+		return std::move(reader_).to_response(target, content);
 	}
 
 	/// Turn request into writer of its \c method_type failure response with attributes of \a content written, as
@@ -92,16 +116,22 @@ public:
 	/// after the call.
 	template <typename Method = method_type>
 		requires std::same_as<Method, method_type>
-			&& std::same_as<__message_content::base_of<Message>, typename Method::request_type>
-			&& message_content<typename Method::failure>
-			&& __message_content::usable<typename Method::failure, Protocol>
-			&& std::same_as<
-				__message_content::base_of<typename Method::failure>,
-				typename Method::failure_type
-			>
+			&& __dispatcher::has_failure<Protocol, Message, Method>
 	[[nodiscard]] message_writer<Protocol> to_failure (const typename Method::failure &content) && noexcept
 	{
 		return std::move(reader_).to_response(content);
+	}
+
+	/// As to_failure(const typename Method::failure &), with the response written into \a target, as
+	/// message_reader::to_response(std::span<std::byte>, const Content &)
+	template <typename Method = method_type>
+		requires std::same_as<Method, method_type>
+			&& __dispatcher::has_failure<Protocol, Message, Method>
+	[[nodiscard]] message_writer<Protocol> to_failure (
+		std::span<std::byte> target,
+		const typename Method::failure &content) && noexcept
+	{
+		return std::move(reader_).to_response(target, content);
 	}
 
 private:
@@ -149,6 +179,15 @@ public:
 	[[nodiscard]] message_writer<Protocol> to_failure (const typename Protocol::error &content) && noexcept
 	{
 		return std::move(reader_).template to_response<message_class::failure>(content);
+	}
+
+	/// As to_failure(const typename Protocol::error &), with the response written into \a target, as
+	/// message_reader::to_response(std::span<std::byte>, const Content &)
+	[[nodiscard]] message_writer<Protocol> to_failure (
+		std::span<std::byte> target,
+		const typename Protocol::error &content) && noexcept
+	{
+		return std::move(reader_).template to_response<message_class::failure>(target, content);
 	}
 
 private:
@@ -278,6 +317,7 @@ public:
 
 	[[nodiscard]] Result take () noexcept(std::is_nothrow_move_constructible_v<Result>)
 	{
+		// NOLINTNEXTLINE(bugprone-unchecked-optional-access)
 		return std::move(*value_);
 	}
 

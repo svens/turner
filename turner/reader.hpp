@@ -531,6 +531,38 @@ public:
 		return start_response<Class>(content);
 	}
 
+	/// As to_response(const Content &), with the response written into \a target: in place if \a target starts at
+	/// first byte of the message, otherwise message header is copied there and bytes of the message are unchanged.
+	/// Writer fails with errc::buffer_too_small if header does not fit into \a target.
+	///
+	/// Precondition, not checked: \a target starts at first byte of the message or does not overlap it.
+	template <message_content Content>
+		requires __message_content::usable<Content, Protocol>
+			&& __message_content::has_method_message<Content>
+			&& (__reader::success_content<Content> || __reader::failure_content<Content>)
+	[[nodiscard]] message_writer<Protocol> to_response (
+		std::span<std::byte> target,
+		const Content &content) && noexcept
+	{
+		constexpr auto response_class = __reader::success_content<Content>
+			? message_class::success
+			: message_class::failure;
+		return start_response<response_class>(target, content);
+	}
+
+	/// As to_response(std::span<std::byte>, const Content &), for \a content without method base: response class is
+	/// \a Class.
+	template <message_class Class, message_content Content>
+		requires (Class == message_class::success || Class == message_class::failure)
+			&& __message_content::usable<Content, Protocol>
+			&& (!__message_content::has_method_message<Content>)
+	[[nodiscard]] message_writer<Protocol> to_response (
+		std::span<std::byte> target,
+		const Content &content) && noexcept
+	{
+		return start_response<Class>(target, content);
+	}
+
 	/// Return comprehension-required attribute types present in message but not listed in given list, each
 	/// once, in message order. Types beyond attribute_type_list::capacity are dropped.
 	template <typename... Attribute>
@@ -601,6 +633,20 @@ private:
 	[[nodiscard]] message_writer<Protocol> start_response (const Content &content) const noexcept
 	{
 		message_writer<Protocol> writer{buffer_, __method::response_type<Protocol, Class>(type())};
+		writer.write_fields(content);
+		return writer;
+	}
+
+	template <message_class Class, typename Content>
+	[[nodiscard]] message_writer<Protocol> start_response (
+		std::span<std::byte> target,
+		const Content &content) const noexcept
+	{
+		const auto response_type = __method::response_type<Protocol, Class>(type());
+		auto writer = target.data() == buffer_.data()
+			? message_writer<Protocol>{target, response_type}
+			: message_writer<Protocol>{target, transaction_id(), response_type}
+		;
 		writer.write_fields(content);
 		return writer;
 	}

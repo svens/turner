@@ -988,6 +988,64 @@ TEMPLATE_TEST_CASE("dispatcher", "", stun, turn, msturn)
 		}
 	}
 
+	SECTION("target buffer")
+	{
+		auto buffer = buffer_of(TestType::request, 64);
+		const auto original = buffer;
+		const auto message = parse<Protocol>(buffer);
+		auto target = turner_test::make_buffer();
+
+		const auto into_target = turner::message_dispatcher<Protocol>{}
+			.template on<typename method::request>([&target, &succeed](auto request) -> written
+			{
+				if (succeed)
+				{
+					return std::move(request).to_success(target, TestType::success()).finish();
+				}
+				return std::move(request).to_failure(target, TestType::failure()).finish();
+			})
+			.on_unhandled_request(request_catch_all)
+			.on_unhandled_other(other_catch_all);
+
+		const auto unhandled_into_target = turner::message_dispatcher<Protocol>{}
+			.on_unhandled_request([&target](auto request, std::error_code) -> written
+			{
+				return std::move(request)
+					.to_failure(target, {.error_code = turner::protocol_errc::bad_request})
+					.finish();
+			})
+			.on_unhandled_other(other_catch_all);
+
+		const auto check = [&](const written &response, const written &expected)
+		{
+			REQUIRE(response);
+			CHECK(response->data() == target.data());
+			CHECK(turner_test::hex(response) == turner_test::hex(expected));
+		};
+
+		SECTION("to_success")
+		{
+			const auto response = into_target.dispatch(message);
+			CHECK(buffer == original);
+			check(response, dispatcher.dispatch(message));
+		}
+
+		SECTION("to_failure")
+		{
+			succeed = false;
+			const auto response = into_target.dispatch(message);
+			CHECK(buffer == original);
+			check(response, dispatcher.dispatch(message));
+		}
+
+		SECTION("unhandled_request")
+		{
+			const auto response = unhandled_into_target.dispatch(message);
+			CHECK(buffer == original);
+			check(response, catch_alls.dispatch(message));
+		}
+	}
+
 	SECTION("unhandled_request")
 	{
 		auto buffer = buffer_of(TestType::request, 64);

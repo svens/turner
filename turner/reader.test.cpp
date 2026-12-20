@@ -1143,6 +1143,64 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 			CHECK(response.verify(key).has_value());
 		}
 
+		SECTION("target: separate buffer")
+		{
+			const auto original = buffer;
+			auto target = make_buffer();
+			const auto message = std::move(request)
+				.to_response(target, typename echo::success{.required_text = "s"})
+				.finish();
+			REQUIRE(message);
+			CHECK(message->data() == target.data());
+			CHECK(buffer == original);
+
+			auto in_place = original;
+			const auto expected = parse<Protocol>(in_place)
+				.to_response(typename echo::success{.required_text = "s"})
+				.finish();
+			CHECK(turner_test::hex(message) == turner_test::hex(expected));
+		}
+
+		SECTION("target: buffer of the message")
+		{
+			const auto message = std::move(request)
+				.to_response(buffer, typename echo::success{.required_text = long_text})
+				.finish();
+			REQUIRE(message);
+			CHECK(message->data() == buffer.data());
+
+			const auto response = parse_as<Protocol>(*message, copy);
+			CHECK(response.type() == success_type);
+			CHECK(response.transaction_id() == TestType::transaction_id);
+			CHECK(response.read(required_text) == long_text);
+		}
+
+		SECTION("target: standalone content")
+		{
+			auto target = make_buffer();
+			const auto message = std::move(request)
+				.template to_response<turner::message_class::failure>(
+					target,
+					standalone{.required_text = "e"}
+				)
+				.finish();
+			REQUIRE(message);
+
+			const auto response = parse_as<Protocol>(*message, copy);
+			CHECK(response.type() == failure_type);
+			CHECK(response.transaction_id() == TestType::transaction_id);
+			CHECK(response.read(required_text) == "e");
+		}
+
+		SECTION("target: header does not fit")
+		{
+			auto target = turner_test::make_array<turner::__wire::attributes_offset<Protocol> - 1>();
+			const auto message = std::move(request)
+				.to_response(target, typename ping::success{})
+				.finish();
+			CHECK(message == failed(turner::errc::buffer_too_small));
+		}
+
 		SECTION("message size limit")
 		{
 			auto large = make_buffer(Protocol::header_size + 0xffff + 1024);
