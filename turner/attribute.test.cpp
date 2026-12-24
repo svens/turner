@@ -605,7 +605,8 @@ TEMPLATE_TEST_CASE("attribute/reader", "", stun, turn, msturn)
 constexpr auto test_ipv4 = pal::net::ip::make_address_v4(pal::net::ip::address_v4::bytes_type{192, 0, 2, 1});
 constexpr pal::net::ip::port_type stun_port{3478};
 constexpr pal::net::ip::port_type rfc5769_port{32853};
-constexpr auto test_ipv6 = pal::net::ip::make_address_v6(pal::net::ip::address_v6::bytes_type{
+constexpr auto test_ipv6 = pal::net::ip::make_address_v6(pal::net::ip::address_v6::bytes_type
+{
 	0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
 });
 constexpr turner::transport_address rfc5769_address{test_ipv4, rfc5769_port};

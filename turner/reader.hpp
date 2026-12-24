@@ -400,7 +400,8 @@ public:
 	[[nodiscard]] std::ranges::subrange<wire_attribute_iterator> wire_attributes () const noexcept
 	{
 		const std::span<const std::byte> attributes = buffer_.first(Protocol::header_size + attributes_end_)
-			.subspan(__wire::attributes_offset<Protocol>);
+			.subspan(__wire::attributes_offset<Protocol>)
+		;
 		return {wire_attribute_iterator{attributes}, wire_attribute_iterator{attributes.last(0)}};
 	}
 
@@ -456,7 +457,8 @@ public:
 	{
 		using iterator = attribute_value_iterator<attribute<P, V, Type>>;
 		const auto attributes = wire_attributes();
-		return {
+		return
+		{
 			iterator{attributes, message()},
 			iterator{{attributes.end(), attributes.end()}, message()},
 		};

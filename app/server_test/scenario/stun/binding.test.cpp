@@ -54,7 +54,8 @@ std::vector<std::byte> binding_request_with_username ()
 	auto buffer = turner_test::make_buffer();
 	const auto request = turner::message_writer<stun>{buffer, stun_id, stun::binding::request{}}
 		.write(stun::credentials{.username = "user"})
-		.finish();
+		.finish()
+	;
 	REQUIRE(request);
 	return {request->begin(), request->end()};
 }

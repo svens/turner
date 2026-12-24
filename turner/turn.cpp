@@ -80,7 +80,8 @@ pal::result<turn::channel_data> turn::parse_channel_data (
 		return make_unexpected(errc::incomplete);
 	}
 
-	return channel_data{
+	return channel_data
+	{
 		channel,
 		buffer.subspan(attribute_header_size, length),
 		(std::min)(padded_size, received),

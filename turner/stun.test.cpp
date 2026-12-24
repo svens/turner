@@ -144,34 +144,40 @@ TEST_CASE("stun")
 	{
 		auto buffer = make_buffer();
 		const auto message = turner::message_writer<stun>{buffer, stun_id, stun::binding::indication{}}
-			.finish();
+			.finish()
+		;
 		CHECK(hex(message) == hex(turner_test::stun_message::binding_indication));
 	}
 
 	SECTION("binding: write failure")
 	{
 		auto buffer = make_buffer();
-		const auto message = turner::message_writer<stun>{
+		const auto message = turner::message_writer<stun>
+		{
 			buffer,
 			stun_id,
 			stun::binding::failure{.error_code = turner::protocol_errc::unauthorized}
-		}.finish();
+		}
+		.finish();
 		CHECK(hex(message) == hex(turner_test::stun_message::binding_error));
 	}
 
 	SECTION("binding: failure with details round trip")
 	{
 		auto buffer = make_buffer();
-		const auto message = turner::message_writer<stun>{
+		const auto message = turner::message_writer<stun>
+		{
 			buffer,
 			stun_id,
 			stun::binding::failure{.error_code = turner::protocol_errc::try_alternate}
 		}
-			.write(stun::error_details{
-				.unknown_attributes = turner::attribute_type_list{{0x0024}},
-				.alternate_server = turner_test::server_address,
-				.alternate_domain = "example.org",
-			}).finish();
+		.write(stun::error_details
+		{
+			.unknown_attributes = turner::attribute_type_list{{0x0024}},
+			.alternate_server = turner_test::server_address,
+			.alternate_domain = "example.org",
+		})
+		.finish();
 		REQUIRE(message);
 
 		std::vector<std::byte> copy;
@@ -190,11 +196,13 @@ TEST_CASE("stun")
 	{
 		const auto address = GENERATE(turner_test::peer_address, turner_test::rfc5769_ipv6_address);
 		auto buffer = make_buffer();
-		const auto message = turner::message_writer<stun>{
+		const auto message = turner::message_writer<stun>
+		{
 			buffer,
 			stun_id,
 			stun::binding::success{.xor_mapped_address = address}
-		}.finish();
+		}
+		.finish();
 		REQUIRE(message);
 
 		std::vector<std::byte> copy;
@@ -227,7 +235,8 @@ TEST_CASE("stun")
 		const auto message = parse<stun>(buffer)
 			.to_response(stun::binding::failure{.error_code = turner::protocol_errc::unauthorized})
 			.write(stun::challenge{.realm = "example.org", .nonce = "nonce"})
-			.finish();
+			.finish()
+		;
 		REQUIRE(message);
 
 		std::vector<std::byte> copy;
@@ -257,13 +266,14 @@ TEST_CASE("stun")
 	SECTION("challenge: nonce missing")
 	{
 		auto buffer = make_buffer();
-		const auto message = turner::message_writer<stun>{
+		const auto message = turner::message_writer<stun>
+		{
 			buffer,
 			stun_id,
 			stun::binding::failure{.error_code = turner::protocol_errc::unauthorized}
 		}
-			.write(stun::realm, "example.org")
-			.finish();
+		.write(stun::realm, "example.org")
+		.finish();
 		REQUIRE(message);
 
 		std::vector<std::byte> copy;

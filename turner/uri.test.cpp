@@ -45,7 +45,8 @@ constexpr auto address_mapped_1234 = pal::net::ip::make_address_v6(
 	pal::net::ip::address_v6::bytes_type{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 1, 2, 3, 4}
 );
 constexpr auto address_all_ffff = pal::net::ip::make_address_v6(
-	pal::net::ip::address_v6::bytes_type{
+	pal::net::ip::address_v6::bytes_type
+	{
 		0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
 	}
 );

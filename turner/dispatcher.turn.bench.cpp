@@ -49,7 +49,8 @@ auto make_dispatcher () noexcept
 		.on<turn::channel_bind::request>(handler<tag::channel_bind>)
 		.on<turn::send_indication::indication>(handler<tag::send_indication>)
 		.on_unhandled_request(unhandled_request_handler)
-		.on_unhandled_other(unhandled_other_handler);
+		.on_unhandled_other(unhandled_other_handler)
+	;
 }
 
 TEMPLATE_TEST_CASE("dispatcher/turn/dispatch", "[!benchmark]",

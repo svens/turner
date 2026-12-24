@@ -120,11 +120,13 @@ struct allocate
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer) noexcept
 	{
-		return turner::message_writer<turn>{
+		return turner::message_writer<turn>
+		{
 			buffer,
 			stun_id,
 			turn::allocate::request{.requested_transport = turner::transport_protocol::udp}
-		}.finish();
+		}
+		.finish();
 	}
 
 	[[nodiscard]] static message_result respond (turner::message_reader<turn> request) noexcept
@@ -132,7 +134,8 @@ struct allocate
 		constexpr turn::allocate::failure unauthorized{.error_code = turner::protocol_errc::unauthorized};
 		return std::move(request).to_response(unauthorized)
 			.write(stun::challenge{.realm = "realm", .nonce = "nonce"})
-			.finish();
+			.finish()
+		;
 	}
 };
 
@@ -150,25 +153,29 @@ struct authenticated_allocate
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer)
 	{
-		return turner::message_writer<turn>{
+		return turner::message_writer<turn>
+		{
 			buffer,
 			stun_id,
-			turn::allocate::request{
+			turn::allocate::request
+			{
 				.requested_transport = turner::transport_protocol::udp,
 				.lifetime = 600s,
 			}
 		}
-			.write(credentials)
-			.finish(key());
+		.write(credentials)
+		.finish(key());
 	}
 
 	[[nodiscard]] static message_result respond (turner::message_reader<turn> request)
 	{
-		return std::move(request).to_response(turn::allocate::success{
+		return std::move(request).to_response(turn::allocate::success
+		{
 			.xor_relayed_address = {peer_address},
 			.lifetime = 600s,
 			.xor_mapped_address = peer_address,
-		}).finish(key());
+		})
+		.finish(key());
 	}
 };
 
@@ -190,15 +197,18 @@ struct allocate_success
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer)
 	{
-		return turner::message_writer<turn>{
+		return turner::message_writer<turn>
+		{
 			buffer,
 			stun_id,
-			turn::allocate::success{
+			turn::allocate::success
+			{
 				.xor_relayed_address = {peer_address},
 				.lifetime = 600s,
 				.xor_mapped_address = peer_address,
 			}
-		}.finish(key());
+		}
+		.finish(key());
 	}
 };
 
@@ -223,7 +233,8 @@ struct refresh
 	{
 		return turner::message_writer<turn>{buffer, stun_id, turn::refresh::request{.lifetime = 600s}}
 			.write(credentials)
-			.finish(key());
+			.finish(key())
+		;
 	}
 
 	[[nodiscard]] static message_result respond (turner::message_reader<turn> request)
@@ -243,11 +254,13 @@ struct send_indication
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer) noexcept
 	{
-		return turner::message_writer<turn>{
+		return turner::message_writer<turn>
+		{
 			buffer,
 			stun_id,
 			turn::send_indication::indication{.xor_peer_address = peer_address, .data = payload}
-		}.finish();
+		}
+		.finish();
 	}
 };
 
@@ -283,13 +296,14 @@ struct create_permission
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer)
 	{
-		return turner::message_writer<turn>{
+		return turner::message_writer<turn>
+		{
 			buffer,
 			stun_id,
 			turn::create_permission::request{.xor_peer_address = peer_address}
 		}
-			.write(credentials)
-			.finish(key());
+		.write(credentials)
+		.finish(key());
 	}
 
 	[[nodiscard]] static message_result respond (turner::message_reader<turn> request)
@@ -317,16 +331,18 @@ struct channel_bind
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer)
 	{
-		return turner::message_writer<turn>{
+		return turner::message_writer<turn>
+		{
 			buffer,
 			stun_id,
-			turn::channel_bind::request{
+			turn::channel_bind::request
+			{
 				.channel_number = uint16_t{0x4000},
 				.xor_peer_address = peer_address,
 			}
 		}
-			.write(credentials)
-			.finish(key());
+		.write(credentials)
+		.finish(key());
 	}
 
 	[[nodiscard]] static message_result respond (turner::message_reader<turn> request)

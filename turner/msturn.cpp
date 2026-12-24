@@ -245,7 +245,8 @@ pal::result<msturn::mturn_data> msturn::parse_mturn_data (std::span<const std::b
 	{
 		return make_unexpected(errc::incomplete);
 	}
-	return mturn_data{
+	return mturn_data
+	{
 		pal::packed_as<mturn_session_id>(buffer.subspan<attribute_header_size, mturn_session_id_size>()),
 		buffer.subspan(mturn_header_size, length - mturn_session_id_size),
 	};

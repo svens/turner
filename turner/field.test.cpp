@@ -811,7 +811,8 @@ TEST_CASE("field")
 		SECTION("designated initializer")
 		{
 			const relayed relayed_address{{peer_address.address, peer_address.port}};
-			const repeated_content listed{
+			const repeated_content listed
+			{
 				.requested_transport = turner::transport_protocol::udp,
 				.xor_peer_address = {relayed_address, server_address},
 			};

@@ -116,19 +116,22 @@ struct allocate
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer) noexcept
 	{
-		return turner::message_writer<msturn>{
+		return turner::message_writer<msturn>
+		{
 			buffer,
 			msturn_id,
-			msturn::allocate::request{
+			msturn::allocate::request
+			{
 				.ms_version = msturn::protocol_version::v4,
-				.ms_service_quality = msturn::service_quality{
+				.ms_service_quality = msturn::service_quality
+				{
 					.stream = msturn::stream_type::audio,
 					.quality = msturn::delivery::best_effort,
 				},
 			}
 		}
-			.write(msturn::credentials{.username = "alice"})
-			.finish();
+		.write(msturn::credentials{.username = "alice"})
+		.finish();
 	}
 
 	[[nodiscard]] static message_result respond (turner::message_reader<msturn> request) noexcept
@@ -137,7 +140,8 @@ struct allocate
 		return std::move(request).to_response(unauthorized)
 			.write(msturn::challenge{.realm = "realm", .nonce = "nonce"})
 			.write(msturn::error_details{.ms_version = msturn::protocol_version::v4})
-			.finish();
+			.finish()
+		;
 	}
 };
 
@@ -155,22 +159,25 @@ struct authenticated_allocate
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer)
 	{
-		return turner::message_writer<msturn>{
+		return turner::message_writer<msturn>
+		{
 			buffer,
 			msturn_id,
 			msturn::allocate::request{.ms_version = msturn::protocol_version::v4}
 		}
-			.write(credentials)
-			.finish(key());
+		.write(credentials)
+		.finish(key());
 	}
 
 	[[nodiscard]] static message_result respond (turner::message_reader<msturn> request)
 	{
-		return std::move(request).to_response(msturn::allocate::success{
+		return std::move(request).to_response(msturn::allocate::success
+		{
 			.lifetime = 600s,
 			.xor_mapped_address = peer_address,
 			.mapped_address = server_address,
-		}).finish(key());
+		})
+		.finish(key());
 	}
 };
 
@@ -196,17 +203,20 @@ struct allocate_success
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer)
 	{
-		return turner::message_writer<msturn>{
+		return turner::message_writer<msturn>
+		{
 			buffer,
 			msturn_id,
-			msturn::allocate::success{
+			msturn::allocate::success
+			{
 				.lifetime = 600s,
 				.xor_mapped_address = peer_address,
 				.mapped_address = server_address,
 				.ms_version = msturn::protocol_version::v4,
 				.ms_sequence_number = msturn::sequence_number{.connection_id = {}, .sequence = 0},
 			}
-		}.finish(key());
+		}
+		.finish(key());
 	}
 };
 
@@ -234,18 +244,20 @@ struct send_request
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer)
 	{
 		static const std::vector<std::byte> payload(Size);
-		return turner::message_writer<msturn>{
+		return turner::message_writer<msturn>
+		{
 			buffer,
 			msturn_id,
-			msturn::send_request::request{
+			msturn::send_request::request
+			{
 				.destination_address = peer_address,
 				.data = payload,
 				.ms_version = msturn::protocol_version::v4,
 				.ms_sequence_number = msturn::sequence_number{.connection_id = {}, .sequence = 1},
 			}
 		}
-			.write(credentials)
-			.finish(key());
+		.write(credentials)
+		.finish(key());
 	}
 };
 
@@ -285,17 +297,19 @@ struct set_active_destination
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer)
 	{
-		return turner::message_writer<msturn>{
+		return turner::message_writer<msturn>
+		{
 			buffer,
 			msturn_id,
-			msturn::set_active_destination::request{
+			msturn::set_active_destination::request
+			{
 				.destination_address = peer_address,
 				.ms_version = msturn::protocol_version::v4,
 				.ms_sequence_number = msturn::sequence_number{.connection_id = {}, .sequence = 1},
 			}
 		}
-			.write(credentials)
-			.finish(key());
+		.write(credentials)
+		.finish(key());
 	}
 
 	[[nodiscard]] static message_result respond (turner::message_reader<msturn> request)
@@ -387,17 +401,17 @@ TEST_CASE("msturn/tcp_allocate", "[!benchmark]")
 {
 	auto key = turner_bench::key<msturn, sha1>();
 	std::vector<std::byte> buffer(256);
-	const auto allocate = turner::message_writer<msturn>{
+	const auto allocate = turner::message_writer<msturn>
+	{
 		std::span{buffer}.subspan(msturn::frame_header_size),
 		msturn_id,
 		0x0003
 	}
-		.write(msturn::ms_version, msturn::protocol_version::v4)
-		.write(msturn::username, "user")
-		.write(msturn::realm, "realm")
-		.write(msturn::nonce, "nonce")
-		.finish(key)
-	;
+	.write(msturn::ms_version, msturn::protocol_version::v4)
+	.write(msturn::username, "user")
+	.write(msturn::realm, "realm")
+	.write(msturn::nonce, "nonce")
+	.finish(key);
 	REQUIRE(allocate);
 	auto message = owned(msturn::make_frame(buffer, msturn::frame_kind::control, *allocate));
 

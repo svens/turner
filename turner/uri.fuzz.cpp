@@ -109,7 +109,8 @@ void build (std::string_view blob)
 	}
 
 	const auto text = blob.substr(build_header_size);
-	uri_view value{
+	uri_view value
+	{
 		.scheme = static_cast<turner::uri_scheme>(byte_at(blob, 0) % 4),
 		.host = {.value = text},
 		.port = pal::net::ip::port_type{static_cast<uint16_t>(byte_at(blob, 2) << 8 | byte_at(blob, 3))},

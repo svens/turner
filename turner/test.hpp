@@ -468,8 +468,10 @@ inline constexpr turner::transport_address server_address{test_ipv4, pal::net::i
 
 inline constexpr turner::transport_address rfc5769_ipv6_address
 {
-	pal::net::ip::address_v6{
-		pal::net::ip::address_v6::bytes_type{
+	pal::net::ip::address_v6
+	{
+		pal::net::ip::address_v6::bytes_type
+		{
 			0x20, 0x01, 0x0d, 0xb8, 0x12, 0x34, 0x56, 0x78, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77
 		}
 	},

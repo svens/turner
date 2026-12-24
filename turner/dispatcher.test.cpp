@@ -944,11 +944,13 @@ TEMPLATE_TEST_CASE("dispatcher", "", stun, turn, msturn)
 			return {};
 		})
 		.on_unhandled_request(request_catch_all)
-		.on_unhandled_other(other_catch_all);
+		.on_unhandled_other(other_catch_all)
+	;
 
 	const auto catch_alls = turner::message_dispatcher<Protocol>{}
 		.on_unhandled_request(request_catch_all)
-		.on_unhandled_other(other_catch_all);
+		.on_unhandled_other(other_catch_all)
+	;
 
 	SECTION("received")
 	{
@@ -1005,16 +1007,19 @@ TEMPLATE_TEST_CASE("dispatcher", "", stun, turn, msturn)
 				return std::move(request).to_failure(target, TestType::failure()).finish();
 			})
 			.on_unhandled_request(request_catch_all)
-			.on_unhandled_other(other_catch_all);
+			.on_unhandled_other(other_catch_all)
+		;
 
 		const auto unhandled_into_target = turner::message_dispatcher<Protocol>{}
 			.on_unhandled_request([&target](auto request, std::error_code) -> written
 			{
 				return std::move(request)
 					.to_failure(target, {.error_code = turner::protocol_errc::bad_request})
-					.finish();
+					.finish()
+				;
 			})
-			.on_unhandled_other(other_catch_all);
+			.on_unhandled_other(other_catch_all)
+		;
 
 		const auto check = [&](const written &response, const written &expected)
 		{
@@ -1192,14 +1197,17 @@ TEST_CASE("dispatcher/protocol specific")
 			const auto response = turner::message_dispatcher<turner::turn>{}
 				.on<turner::turn::allocate::request>([](auto request) -> written
 				{
-					return std::move(request).to_success({
+					return std::move(request).to_success(
+					{
 						.lifetime = 600s,
 						.xor_mapped_address = peer_address,
-					}).finish();
+					})
+					.finish();
 				})
 				.on_unhandled_request(request_catch_all)
 				.on_unhandled_other(other_catch_all)
-				.dispatch(message);
+				.dispatch(message)
+			;
 			REQUIRE(response);
 		}
 
@@ -1208,13 +1216,16 @@ TEST_CASE("dispatcher/protocol specific")
 			const auto response = turner::message_dispatcher<turner::turn>{}
 				.on<turner::turn::allocate::request>([](auto request) -> written
 				{
-					return std::move(request).to_failure({
+					return std::move(request).to_failure(
+					{
 						.error_code = turner::protocol_errc::bad_request,
-					}).finish();
+					})
+					.finish();
 				})
 				.on_unhandled_request(request_catch_all)
 				.on_unhandled_other(other_catch_all)
-				.dispatch(message);
+				.dispatch(message)
+			;
 			REQUIRE(response);
 		}
 	}
@@ -1233,7 +1244,8 @@ TEST_CASE("dispatcher/protocol specific")
 				return {};
 			})
 			.on_unhandled_request(request_catch_all)
-			.on_unhandled_other(other_catch_all);
+			.on_unhandled_other(other_catch_all)
+		;
 
 		SECTION("request")
 		{
@@ -1265,7 +1277,8 @@ TEST_CASE("dispatcher/protocol specific")
 			.on<turner::turn::allocate::request>(handler)
 			.on<turner::turn::refresh::request>(handler)
 			.on_unhandled_request(request_catch_all)
-			.on_unhandled_other(other_catch_all);
+			.on_unhandled_other(other_catch_all)
+		;
 
 		auto allocate = buffer_of(turner_test::turn_message::allocate_request, 64);
 		CHECK(dispatcher.dispatch(parse<turner::turn>(allocate)));
@@ -1292,7 +1305,8 @@ TEST_CASE("dispatcher/protocol specific")
 			})
 			.on_unhandled_request(request_catch_all)
 			.on_unhandled_other(other_catch_all)
-			.dispatch(parse<turner::turn>(request));
+			.dispatch(parse<turner::turn>(request))
+		;
 		CHECK(response);
 		CHECK(last == called::request);
 	}

@@ -650,7 +650,8 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 	auto request_buffer = make_buffer();
 	const auto request_message = writer_type{request_buffer, TestType::transaction_id, TestType::message_type}
 		.write(attribute, "abcd")
-		.finish();
+		.finish()
+	;
 	REQUIRE(request_message);
 
 	std::vector<std::byte> copy;
@@ -680,13 +681,14 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 			REQUIRE(other_key);
 
 			auto message_buffer = make_buffer();
-			const auto message = writer_type{
+			const auto message = writer_type
+			{
 				message_buffer,
 				TestType::transaction_id,
 				TestType::message_type
 			}
-				.write(attribute, "abcd")
-				.finish(key);
+			.write(attribute, "abcd")
+			.finish(key);
 			REQUIRE(message);
 			const auto request = parse_as<Protocol>(*message, copy);
 
@@ -930,7 +932,8 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 			auto written = make_buffer();
 			const auto message = writer_type{written, TestType::transaction_id, TestType::message_type}
 				.write(texts{.required_text = "a", .optional_text = "b", .repeated_text = {"c", "d"}})
-				.finish();
+				.finish()
+			;
 			REQUIRE(message);
 
 			const auto value = parse_as<Protocol>(*message, copy).template read<texts>();
@@ -1063,7 +1066,8 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 		const auto request_size = writer_type{buffer, TestType::transaction_id, TestType::message_type}
 			.write(required_text, "a")
 			.finish()
-			.transform([](auto message) noexcept { return message.size(); });
+			.transform([](auto message) noexcept { return message.size(); })
+		;
 		REQUIRE(request_size);
 		auto request = parse<Protocol>(buffer);
 
@@ -1071,7 +1075,8 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 		{
 			const auto message = std::move(request)
 				.to_response(typename echo::success{.required_text = long_text})
-				.finish();
+				.finish()
+			;
 			REQUIRE(message);
 			CHECK(message->data() == buffer.data());
 			CHECK(message->size() > *request_size);
@@ -1086,7 +1091,8 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 		{
 			const auto message = std::move(request)
 				.to_response(typename echo::failure{.required_text = "e"})
-				.finish();
+				.finish()
+			;
 			REQUIRE(message);
 
 			const auto response = parse_as<Protocol>(*message, copy);
@@ -1110,7 +1116,8 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 		{
 			const auto message = std::move(request)
 				.template to_response<turner::message_class::failure>(standalone{.required_text = "e"})
-				.finish();
+				.finish()
+			;
 			REQUIRE(message);
 
 			const auto response = parse_as<Protocol>(*message, copy);
@@ -1123,7 +1130,8 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 			const auto message = std::move(request)
 				.to_response(typename echo::success{.required_text = "s"})
 				.write(optional_text, "o")
-				.finish();
+				.finish()
+			;
 			REQUIRE(message);
 
 			const auto response = parse_as<Protocol>(*message, copy);
@@ -1136,7 +1144,8 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 			auto key = turner_test::sha1_key<Protocol>();
 			const auto message = std::move(request)
 				.to_response(typename echo::success{.required_text = "s"})
-				.finish(key);
+				.finish(key)
+			;
 			REQUIRE(message);
 
 			const auto response = parse_as<Protocol>(*message, copy);
@@ -1149,7 +1158,8 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 			auto target = make_buffer();
 			const auto message = std::move(request)
 				.to_response(target, typename echo::success{.required_text = "s"})
-				.finish();
+				.finish()
+			;
 			REQUIRE(message);
 			CHECK(message->data() == target.data());
 			CHECK(buffer == original);
@@ -1157,7 +1167,8 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 			auto in_place = original;
 			const auto expected = parse<Protocol>(in_place)
 				.to_response(typename echo::success{.required_text = "s"})
-				.finish();
+				.finish()
+			;
 			CHECK(turner_test::hex(message) == turner_test::hex(expected));
 		}
 
@@ -1165,7 +1176,8 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 		{
 			const auto message = std::move(request)
 				.to_response(buffer, typename echo::success{.required_text = long_text})
-				.finish();
+				.finish()
+			;
 			REQUIRE(message);
 			CHECK(message->data() == buffer.data());
 
@@ -1183,7 +1195,8 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 					target,
 					standalone{.required_text = "e"}
 				)
-				.finish();
+				.finish()
+			;
 			REQUIRE(message);
 
 			const auto response = parse_as<Protocol>(*message, copy);
@@ -1197,7 +1210,8 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 			auto target = turner_test::make_array<turner::__wire::attributes_offset<Protocol> - 1>();
 			const auto message = std::move(request)
 				.to_response(target, typename ping::success{})
-				.finish();
+				.finish()
+			;
 			CHECK(message == failed(turner::errc::buffer_too_small));
 		}
 
@@ -1208,7 +1222,8 @@ TEMPLATE_TEST_CASE("reader", "", stun, turn, msturn)
 			auto large_request = parse<Protocol>(large);
 
 			auto response = std::move(large_request)
-				.to_response(typename echo::success{.required_text = "s"});
+				.to_response(typename echo::success{.required_text = "s"})
+			;
 			const std::string value(decltype(attribute)::value_type::max_size, 'v');
 			const auto count = 0x10000 / (value.size() + turner::__wire::attribute_header_size) + 1;
 			for (size_t i = 0; i < count; ++i)

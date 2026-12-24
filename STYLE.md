@@ -41,9 +41,13 @@ Rules covering cases the baseline does not.
    last argument is a braced initializer keeps the other arguments and the initializer's type, if the language requires
    one, on the call line, opens the brace on its own line at the statement's indent, puts each member on its own line
    with a trailing comma, and closes with `});`, the same shape as a trailing lambda; a `return` of an untyped
-   designated initializer with more than one member always breaks, one member per line with a trailing comma.
+   designated initializer with more than one member always breaks, one member per line with a trailing comma. A braced
+   construction takes the same shape: type on the statement line, brace on its own line at the statement's indent, one
+   element per line. A chain that continues after a closing brace aligns its next call with that brace; otherwise
+   chained calls are indented one tab.
 2. Lead a continuation with its operator; one operand per line in a broken chain. Put the trailing `;` of a broken
-   expression on its own line, aligned with the statement it terminates.
+   expression on its own line, aligned with the statement it terminates, when its last line is indented; a last line at
+   the statement's indent keeps the `;`.
 3. Constructor initializer and inheritance lists start on their own line, indented one tab, each entry led by a comma.
 4. A lambda stays on one line if it fits; otherwise it expands with its brace at the owning statement's indent. A stored
    or returned lambda always expands.

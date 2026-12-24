@@ -79,7 +79,8 @@ keys_type &keys ()
 	{
 		.sha1 = valid(msturn::sha1_key(credentials)),
 		.sha256 = valid(msturn::sha256_key(credentials)),
-		.sha256_long_nonce = valid(msturn::sha256_key({
+		.sha256_long_nonce = valid(msturn::sha256_key(
+		{
 			.username = "user",
 			.realm = "realm",
 			.nonce = std::string(65, 'n'),

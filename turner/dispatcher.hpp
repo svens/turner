@@ -410,7 +410,8 @@ public:
 			&& (!__dispatcher::registered<Message, H...>)
 	[[nodiscard]] with<Message, F> on (F &&callable) && noexcept
 	{
-		return with<Message, F>{
+		return with<Message, F>
+		{
 			std::in_place,
 			std::move(std::get<H>(handlers_))...,
 			std::forward<F>(callable)
@@ -430,7 +431,8 @@ public:
 			&& (!__dispatcher::registered<__dispatcher::unhandled_request_tag, H...>)
 	[[nodiscard]] with<__dispatcher::unhandled_request_tag, F> on_unhandled_request (F &&callable) && noexcept
 	{
-		return with<__dispatcher::unhandled_request_tag, F>{
+		return with<__dispatcher::unhandled_request_tag, F>
+		{
 			std::in_place,
 			std::move(std::get<H>(handlers_))...,
 			std::forward<F>(callable)
@@ -451,7 +453,8 @@ public:
 			&& (!__dispatcher::registered<__dispatcher::unhandled_other_tag, H...>)
 	[[nodiscard]] with<__dispatcher::unhandled_other_tag, F> on_unhandled_other (F &&callable) && noexcept
 	{
-		return with<__dispatcher::unhandled_other_tag, F>{
+		return with<__dispatcher::unhandled_other_tag, F>
+		{
 			std::in_place,
 			std::move(std::get<H>(handlers_))...,
 			std::forward<F>(callable)

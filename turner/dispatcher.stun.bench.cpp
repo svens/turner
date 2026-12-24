@@ -41,7 +41,8 @@ auto make_dispatcher () noexcept
 		.on<stun::binding::indication>(handler<tag::binding_indication>)
 		.on<stun::binding::success>(handler<tag::binding_success>)
 		.on_unhandled_request(unhandled_request_handler)
-		.on_unhandled_other(unhandled_other_handler);
+		.on_unhandled_other(unhandled_other_handler)
+	;
 }
 
 TEMPLATE_TEST_CASE("dispatcher/stun/dispatch", "[!benchmark]",

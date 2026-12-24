@@ -45,7 +45,8 @@ auto make_dispatcher () noexcept
 		.on<msturn::set_active_destination::request>(handler<tag::set_active_destination>)
 		.on<msturn::data_indication::indication>(handler<tag::data_indication>)
 		.on_unhandled_request(unhandled_request_handler)
-		.on_unhandled_other(unhandled_other_handler);
+		.on_unhandled_other(unhandled_other_handler)
+	;
 }
 
 TEMPLATE_TEST_CASE("dispatcher/msturn/dispatch", "[!benchmark]",
