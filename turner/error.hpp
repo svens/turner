@@ -26,7 +26,9 @@ namespace turner
 	Impl(integrity_missing, "integrity missing") \
 	Impl(integrity_mismatch, "integrity mismatch") \
 	Impl(integrity_not_last, "integrity not last") \
-	Impl(buffer_too_small, "buffer too small")
+	Impl(buffer_too_small, "buffer too small") \
+	Impl(transaction_id_mismatch, "transaction ID mismatch") \
+	Impl(unknown_attribute, "unknown attribute")
 
 /// Library errors
 enum class errc: int

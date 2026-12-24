@@ -39,7 +39,8 @@ struct service_datagram
 	/// Sender's endpoint
 	pal::net::ip::udp::endpoint remote;
 
-	/// Receive buffer, holding \a payload with headroom before and tailroom after it
+	/// Receive buffer, holding \a payload with headroom before and tailroom after it. From the start of \a payload
+	/// it has capacity for the largest response the server builds.
 	std::span<std::byte> buffer;
 
 	/// Received bytes, inside \a buffer
@@ -90,6 +91,10 @@ struct service_stream_data
 
 	/// Received bytes not consumed yet, oldest first; non-empty
 	std::span<std::byte> received;
+
+	/// Buffer a response is written to, outside \a received, with capacity for the largest response the server
+	/// builds
+	std::span<std::byte> response;
 
 	/// Number of bytes at the start of \a received the server is done with: the host drops them
 	struct consumed

@@ -10,9 +10,9 @@ struct tag;
 using id = turner::server::basic_id<tag>;
 using table = turner::server::slot_table<tag, int, 3>;
 
-id acquire (table &slots)
+id acquire (table &slots, int value = 0)
 {
-	const auto acquired = slots.acquire();
+	const auto acquired = slots.acquire(value);
 	REQUIRE(acquired.has_value());
 	return *acquired;
 }
@@ -37,11 +37,17 @@ TEST_CASE("slot_table")
 
 	SECTION("value")
 	{
-		const auto a = acquire(slots);
-		const auto b = acquire(slots);
-		slots[a] = 1;
-		slots[b] = 2;
+		const auto a = acquire(slots, 1);
+		const auto b = acquire(slots, 2);
 		CHECK(slots[a] == 1);
+		CHECK(slots[b] == 2);
+
+		slots[a] = 3;
+		CHECK(slots[a] == 3);
+		CHECK(slots[b] == 2);
+
+		slots.release(a);
+		CHECK(slots[acquire(slots, 4)] == 4);
 		CHECK(slots[b] == 2);
 	}
 
@@ -73,7 +79,7 @@ TEST_CASE("slot_table")
 		for (auto i = 1U; i < UINT16_MAX; ++i)
 		{
 			slots.release(a);
-			a = *slots.acquire();
+			a = *slots.acquire(0);
 		}
 		CHECK(a == id{{.index = 0, .generation = UINT16_MAX}});
 		slots.release(a);
@@ -87,7 +93,7 @@ TEST_CASE("slot_table")
 		std::ignore = acquire(slots);
 		std::ignore = acquire(slots);
 		std::ignore = acquire(slots);
-		CHECK_FALSE(slots.acquire().has_value());
+		CHECK_FALSE(slots.acquire(0).has_value());
 	}
 
 	SECTION("full then release")
@@ -97,7 +103,7 @@ TEST_CASE("slot_table")
 		std::ignore = acquire(slots);
 		slots.release(a);
 		CHECK(acquire(slots).index() == a.index());
-		CHECK_FALSE(slots.acquire().has_value());
+		CHECK_FALSE(slots.acquire(0).has_value());
 	}
 }
 

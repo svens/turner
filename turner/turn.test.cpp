@@ -387,13 +387,12 @@ TEST_CASE("turn")
 		const auto plain = parse<turn>(plain_buffer).read<turn::allocate::request>();
 		REQUIRE(plain);
 		CHECK(plain->requested_transport == turner::transport_protocol::udp);
-		CHECK_FALSE(plain->dont_fragment);
 		CHECK_FALSE(plain->lifetime);
 
 		auto flag_buffer = buffer_of(turner_test::turn_message::allocate_request_dont_fragment);
-		const auto flagged = parse<turn>(flag_buffer).read<turn::allocate::request>();
-		REQUIRE(flagged);
-		CHECK(flagged->dont_fragment);
+		const auto flagged = parse<turn>(flag_buffer);
+		CHECK(flagged.read<turn::allocate::request>());
+		CHECK(flagged.read(turn::dont_fragment));
 	}
 
 	SECTION("allocate: read and write success")
@@ -428,7 +427,6 @@ TEST_CASE("turn")
 			stun_id,
 			turn::allocate::request{
 				.requested_transport = turner::transport_protocol::udp,
-				.dont_fragment = true,
 				.lifetime = 300s,
 				.requested_address_family = turner::address_family::v4,
 				.additional_address_family = turner::address_family::v6,
@@ -439,7 +437,6 @@ TEST_CASE("turn")
 		std::vector<std::byte> request_copy;
 		const auto request = parse_as<turn>(*request_message, request_copy).read<turn::allocate::request>();
 		REQUIRE(request);
-		CHECK(request->dont_fragment);
 		REQUIRE(request->lifetime);
 		CHECK(*request->lifetime == 300s);
 		REQUIRE(request->requested_address_family);
@@ -509,6 +506,27 @@ TEST_CASE("turn")
 			==
 			turner::attribute_type_list{{0x0018}}
 		);
+
+		auto with_dont_fragment = buffer_of(turner_test::turn_message::allocate_request_dont_fragment);
+		CHECK(parse<turn>(with_dont_fragment).unknown<turn::allocate::request, stun::credentials>()
+			==
+			turner::attribute_type_list{{0x001a}}
+		);
+
+		auto send = make_buffer();
+		const auto send_message = turner::message_writer<turn>{
+			send,
+			stun_id,
+			turn::send_indication::indication{.xor_peer_address = peer_address, .data = as_bytes("hello")}
+		}
+			.write(turn::dont_fragment)
+			.finish();
+		REQUIRE(send_message);
+		std::vector<std::byte> send_copy;
+		CHECK(parse_as<turn>(*send_message, send_copy).unknown<turn::send_indication::indication>()
+			==
+			turner::attribute_type_list{{0x001a}}
+		);
 	}
 
 	SECTION("refresh")
@@ -566,7 +584,6 @@ TEST_CASE("turn")
 		REQUIRE(send);
 		CHECK(send->xor_peer_address == peer_address);
 		CHECK(std::ranges::equal(*send->data, as_bytes("hello")));
-		CHECK_FALSE(send->dont_fragment);
 
 		auto data_buffer = buffer_of(turner_test::turn_message::data_indication);
 		const auto data = parse<turn>(data_buffer).read<turn::data_indication::indication>();
@@ -589,18 +606,15 @@ TEST_CASE("turn")
 		const auto fragment_message = turner::message_writer<turn>{
 			written,
 			stun_id,
-			turn::send_indication::indication{
-				.xor_peer_address = peer_address,
-				.data = as_bytes("hello"),
-				.dont_fragment = true,
-			}
-		}.finish();
+			turn::send_indication::indication{.xor_peer_address = peer_address, .data = as_bytes("hello")}
+		}
+			.write(turn::dont_fragment)
+			.finish();
 		REQUIRE(fragment_message);
 		std::vector<std::byte> fragment_copy;
-		const auto fragment = parse_as<turn>(*fragment_message, fragment_copy)
-			.read<turn::send_indication::indication>();
-		REQUIRE(fragment);
-		CHECK(fragment->dont_fragment);
+		const auto fragment = parse_as<turn>(*fragment_message, fragment_copy);
+		CHECK(fragment.read<turn::send_indication::indication>());
+		CHECK(fragment.read(turn::dont_fragment));
 	}
 
 	SECTION("data indication: ICMP")

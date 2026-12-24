@@ -72,12 +72,15 @@ private:
 	std::size_t input_close_call_count_ = 0;
 	std::vector<server::client_channel_id> connection_channels_{};
 	std::array<std::size_t, static_config::max_client_channels> channel_connections_{};
+	std::vector<network::bytes> action_bytes_{};
 	server::server<host, static_config> server_{*this};
 
 	void on (const network::datagram_arrived &event);
 	void on (const network::stream_bytes_arrived &event);
 	void on (const network::stream_closed &event);
 	void feed (std::size_t index);
+	template <typename Result>
+	void record (std::vector<Result> &recording, Result result);
 	void after_input ();
 	void apply_closes ();
 	void release (server::client_channel_id channel);

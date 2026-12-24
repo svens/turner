@@ -8,6 +8,7 @@
 #include <turner/server/id.hpp>
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <type_traits>
 
@@ -26,8 +27,8 @@ public:
 	/// Id naming a slot
 	using id_type = basic_id<Tag>;
 
-	/// Return id of a free slot, or nothing if the table is full
-	[[nodiscard]] std::optional<id_type> acquire () noexcept
+	/// Store \a value in a free slot and return its id, or nothing if the table is full
+	[[nodiscard]] std::optional<id_type> acquire (const Value &value) noexcept
 	{
 		if (free_head_ != none)
 		{
@@ -35,12 +36,15 @@ public:
 			auto &slot = slots_[index];
 			free_head_ = slot.next_free;
 			slot.generation = next_generation(slot.generation);
+			std::construct_at(&slot.value, value);
 			return id_type{{.index = index, .generation = slot.generation}};
 		}
 		if (high_water_ < Capacity)
 		{
 			const auto index = high_water_++;
-			slots_[index].generation = 1;
+			auto &slot = slots_[index];
+			slot.generation = 1;
+			std::construct_at(&slot.value, value);
 			return id_type{{.index = index, .generation = 1}};
 		}
 		return std::nullopt;
@@ -74,7 +78,14 @@ private:
 	{
 		uint16_t generation;
 		uint16_t next_free;
-		Value value;
+		union
+		{
+			Value value;
+		};
+
+		slot () noexcept
+		{
+		}
 	};
 
 	std::array<slot, Capacity> slots_;

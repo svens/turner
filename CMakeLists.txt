@@ -11,6 +11,7 @@ option(TURNER_FUZZ "Build fuzz targets" OFF)
 
 if(TURNER_APPS)
 	set(TURNER_SERVER ON)
+	set(TURNER_CLIENT ON)
 endif()
 
 include(cmake/cxx.cmake)
@@ -34,9 +35,9 @@ target_link_libraries(turner PUBLIC pal::pal PRIVATE turner_cxx_warnings)
 list(APPEND turner_test_libraries turner::turner)
 
 if(TURNER_SERVER)
-	add_library(turner_server INTERFACE ${turner_server_sources})
+	add_library(turner_server ${turner_server_sources})
 	add_library(turner::server ALIAS turner_server)
-	target_link_libraries(turner_server INTERFACE turner::turner)
+	target_link_libraries(turner_server PUBLIC turner::turner PRIVATE turner_cxx_warnings)
 
 	list(APPEND turner_test_sources ${turner_server_test_sources})
 	list(APPEND turner_test_libraries turner::server)
@@ -72,7 +73,11 @@ if(PROJECT_IS_TOP_LEVEL)
 		target_link_libraries(turner_server_test_fakes PUBLIC turner::server PRIVATE turner_cxx_warnings)
 
 		add_executable(turner-server_test ${turner_app_server_test_sources})
-		target_link_libraries(turner-server_test PRIVATE turner_cxx_test turner_server_test_fakes)
+		target_link_libraries(turner-server_test PRIVATE
+			turner_cxx_test
+			turner_server_test_fakes
+			turner::simple_client
+		)
 		add_test(NAME turner-server_test COMMAND turner-server_test --skip-benchmarks)
 	endif()
 

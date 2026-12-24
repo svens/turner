@@ -7,10 +7,11 @@
 
 #include <turner/server/event.hpp>
 #include <turner/server/host.hpp>
-#include <turner/server/id.hpp>
-#include <turner/server/session.hpp>
-#include <turner/server/slot_table.hpp>
+#include <turner/server/msturn/handler.hpp>
+#include <turner/server/protocol_handler.hpp>
+#include <turner/server/server_context.hpp>
 #include <turner/server/static_config.hpp>
+#include <turner/server/stun/handler.hpp>
 #include <turner/session.hpp>
 #include <tuple>
 
@@ -36,6 +37,11 @@ public:
 	/// Construct server calling hooks of \a host
 	explicit server (Host &host) noexcept;
 
+	server (const server &) = delete;
+	server &operator= (const server &) = delete;
+	server (server &&) = delete;
+	server &operator= (server &&) = delete;
+
 	/// Handle \a input received on a service socket at \a now
 	[[nodiscard]] auto on (const time_point &now, const service_datagram &input) noexcept
 		-> service_datagram::result;
@@ -53,29 +59,20 @@ public:
 
 private:
 
-	Host &host_;
-	slot_table<client_channel_tag, session, StaticConfig::max_client_channels> client_channels_;
-
-	void close (client_channel_id channel) noexcept;
-
-	auto on_stun_datagram (const time_point &now, const service_datagram &input) noexcept
-		-> service_datagram::result;
-
-	auto on_msturn_datagram (const time_point &now, const service_datagram &input) noexcept
-		-> service_datagram::result;
-
-	auto on_stun_stream_data (const time_point &now, const service_stream_data &input) noexcept
-		-> service_stream_data::result;
-
-	auto on_msturn_stream_data (const time_point &now, const service_stream_data &input) noexcept
-		-> service_stream_data::result;
+	server_context<Host, StaticConfig> context_;
+	stun_handler<Host, StaticConfig> stun_;
+	msturn_handler<Host, StaticConfig> msturn_;
 };
 
 template <typename Host, typename StaticConfig>
 server<Host, StaticConfig>::server (Host &host) noexcept
-	: host_{host}
+	: context_{host}
+	, stun_{context_}
+	, msturn_{context_}
 {
 	static_assert(turner::server::host<Host>);
+	static_assert(protocol_handler<stun_handler<Host, StaticConfig>, time_point>);
+	static_assert(protocol_handler<msturn_handler<Host, StaticConfig>, time_point>);
 }
 
 template <typename Host, typename StaticConfig>
@@ -85,10 +82,10 @@ auto server<Host, StaticConfig>::on (const time_point &now, const service_datagr
 	switch (sniff(input.payload, transport::datagram))
 	{
 		case session_protocol::stun:
-			return on_stun_datagram(now, input);
+			return stun_.on_datagram(now, input);
 
 		case session_protocol::msturn:
-			return on_msturn_datagram(now, input);
+			return msturn_.on_datagram(now, input);
 
 		case session_protocol::need_more:
 		case session_protocol::other:
@@ -102,13 +99,15 @@ auto server<Host, StaticConfig>::on (const time_point &now, const service_stream
 	-> service_stream_opened::result
 {
 	std::ignore = now;
-	std::ignore = input;
-	const auto channel = client_channels_.acquire();
+	const auto channel = context_.client_channels.acquire(
+	{
+		.protocol = session_protocol::need_more,
+		.remote = input.remote,
+	});
 	if (!channel)
 	{
 		return {.action = service_stream_opened::refuse{}};
 	}
-	client_channels_[*channel].protocol = session_protocol::need_more;
 	return {.action = service_stream_opened::accept{.channel = *channel}};
 }
 
@@ -116,7 +115,7 @@ template <typename Host, typename StaticConfig>
 auto server<Host, StaticConfig>::on (const time_point &now, const service_stream_data &input) noexcept
 	-> service_stream_data::result
 {
-	auto &session = client_channels_[input.channel];
+	auto &session = context_.client_channels[input.channel];
 	if (session.protocol == session_protocol::need_more)
 	{
 		session.protocol = sniff(input.received, transport::stream);
@@ -125,10 +124,10 @@ auto server<Host, StaticConfig>::on (const time_point &now, const service_stream
 	switch (session.protocol)
 	{
 		case session_protocol::stun:
-			return on_stun_stream_data(now, input);
+			return stun_.on_stream_data(now, input);
 
 		case session_protocol::msturn:
-			return on_msturn_stream_data(now, input);
+			return msturn_.on_stream_data(now, input);
 
 		case session_protocol::need_more:
 			return
@@ -140,7 +139,7 @@ auto server<Host, StaticConfig>::on (const time_point &now, const service_stream
 		case session_protocol::other:
 			break;
 	}
-	close(input.channel);
+	context_.close(input.channel);
 
 	return
 	{
@@ -153,58 +152,7 @@ template <typename Host, typename StaticConfig>
 void server<Host, StaticConfig>::on (const time_point &now, const service_stream_closed &input) noexcept
 {
 	std::ignore = now;
-	client_channels_.release(input.channel);
-}
-
-template <typename Host, typename StaticConfig>
-void server<Host, StaticConfig>::close (client_channel_id channel) noexcept
-{
-	host_.hook(client_channel_close{.channel = channel});
-	client_channels_.release(channel);
-}
-
-template <typename Host, typename StaticConfig>
-auto server<Host, StaticConfig>::on_stun_datagram (const time_point &now, const service_datagram &input) noexcept
-	-> service_datagram::result
-{
-	std::ignore = now;
-	std::ignore = input;
-	return {.action = ignore{}};
-}
-
-template <typename Host, typename StaticConfig>
-auto server<Host, StaticConfig>::on_msturn_datagram (const time_point &now, const service_datagram &input) noexcept
-	-> service_datagram::result
-{
-	std::ignore = now;
-	std::ignore = input;
-	return {.action = ignore{}};
-}
-
-template <typename Host, typename StaticConfig>
-auto server<Host, StaticConfig>::on_stun_stream_data (const time_point &now, const service_stream_data &input) noexcept
-	-> service_stream_data::result
-{
-	std::ignore = now;
-	return
-	{
-		.action = ignore{},
-		.size = service_stream_data::consumed{input.received.size()},
-	};
-}
-
-template <typename Host, typename StaticConfig>
-auto server<Host, StaticConfig>::on_msturn_stream_data (
-	const time_point &now,
-	const service_stream_data &input) noexcept
-	-> service_stream_data::result
-{
-	std::ignore = now;
-	return
-	{
-		.action = ignore{},
-		.size = service_stream_data::consumed{input.received.size()},
-	};
+	context_.client_channels.release(input.channel);
 }
 
 } // namespace turner::server

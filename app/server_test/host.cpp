@@ -7,6 +7,7 @@
 #include <array>
 #include <span>
 #include <variant>
+#include <vector>
 
 namespace turner::server_test
 {
@@ -15,7 +16,12 @@ namespace
 {
 
 constexpr std::size_t max_inputs_per_run = 1000;
-constexpr std::size_t datagram_buffer_size = 2048;
+
+// TODO(svens): placeholders until the server provides buffer constants over all protocols (turn/msturn max_headroom,
+// max_tailroom, max_payload)
+constexpr std::size_t max_datagram_size = 2048;
+constexpr std::size_t datagram_offset = 64;
+constexpr std::size_t response_buffer_size = 2048;
 
 } // namespace
 
@@ -37,6 +43,7 @@ void host::clear_recordings () noexcept
 	service_stream_data_results.clear();
 	service_stream_closed_inputs.clear();
 	client_channel_close_calls.clear();
+	action_bytes_.clear();
 }
 
 void host::hook (const server::client_channel_close &request) noexcept
@@ -51,19 +58,20 @@ void host::hook (const server::client_channel_close &request) noexcept
 void host::on (const network::datagram_arrived &event)
 {
 	const auto &datagram = event.received;
-	if (datagram.data.size() > datagram_buffer_size)
+	if (datagram.data.size() > max_datagram_size)
 	{
 		return;
 	}
 
-	std::array<std::byte, datagram_buffer_size> buffer{};
-	std::ranges::copy(datagram.data, buffer.begin());
+	std::array<std::byte, datagram_offset + max_datagram_size> buffer{};
+	const auto payload = std::span{buffer}.subspan(datagram_offset, datagram.data.size());
+	std::ranges::copy(datagram.data, payload.begin());
 	const auto result = server_.on(now_, server::service_datagram
 	{
 		.local = datagram.destination,
 		.remote = datagram.source,
 		.buffer = buffer,
-		.payload = std::span{buffer}.first(datagram.data.size()),
+		.payload = payload,
 	});
 	after_input();
 
@@ -71,7 +79,7 @@ void host::on (const network::datagram_arrived &event)
 	{
 		network_.send_to(datagram.destination, datagram.source, reply->data);
 	}
-	service_datagram_results.push_back(result);
+	record(service_datagram_results, result);
 	apply_closes();
 }
 
@@ -137,6 +145,7 @@ void host::feed (std::size_t index)
 	auto &to_host = connection.to_host.data;
 	auto &from_host = connection.from_host.data;
 	const auto &channel = channel_of(index);
+	std::array<std::byte, response_buffer_size> response{};
 
 	while (!connection.from_host.closed && !to_host.empty())
 	{
@@ -144,9 +153,10 @@ void host::feed (std::size_t index)
 		{
 			.channel = channel,
 			.received = to_host,
+			.response = response,
 		});
 		after_input();
-		service_stream_data_results.push_back(result);
+		record(service_stream_data_results, result);
 
 		if (const auto *reply = std::get_if<server::reply>(&result.action))
 		{
@@ -187,6 +197,16 @@ void host::on (const network::stream_closed &event)
 		after_input();
 		apply_closes();
 	}
+}
+
+template <typename Result>
+void host::record (std::vector<Result> &recording, Result result)
+{
+	if (auto *reply = std::get_if<server::reply>(&result.action))
+	{
+		reply->data = action_bytes_.emplace_back(reply->data.begin(), reply->data.end());
+	}
+	recording.push_back(result);
 }
 
 void host::after_input ()

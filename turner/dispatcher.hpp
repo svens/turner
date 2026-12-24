@@ -139,7 +139,7 @@ private:
 	message_reader<Protocol> reader_;
 	const Message *content_;
 
-	received (message_reader<Protocol> reader, const Message &content) noexcept
+	received (const message_reader<Protocol> &reader, const Message &content) noexcept
 		: reader_{reader}
 		, content_{&content}
 	{
@@ -194,7 +194,7 @@ private:
 
 	message_reader<Protocol> reader_;
 
-	explicit unhandled_request (message_reader<Protocol> reader) noexcept
+	explicit unhandled_request (const message_reader<Protocol> &reader) noexcept
 		: reader_{reader}
 	{
 	}
