@@ -120,7 +120,7 @@ struct authenticated_binding_request
 template <const turner::transport_address &Mapped>
 struct binding_success
 {
-	static constexpr auto attributes = turner::attributes<stun::xor_mapped_address>;
+	static constexpr auto attributes = turner::attributes<stun::xor_mapped_address, stun::mapped_address>;
 	using contents = turner_bench::contents<stun::binding::success>;
 
 	static stun::integrity_key &key ()

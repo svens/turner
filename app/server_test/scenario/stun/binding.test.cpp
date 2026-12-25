@@ -12,6 +12,7 @@
 #include <turner/test.hpp>
 #include <turner/value.hpp>
 #include <turner/writer.hpp>
+#include <pal/result.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
@@ -37,16 +38,23 @@ using turner::server_test::tcp_v4;
 using turner::server_test::tcp_v6;
 using turner::server_test::udp_v4;
 using turner::server_test::udp_v6;
-using turner::simple_client::make_binding_request;
-using turner::simple_client::parse_binding_response;
+using turner::simple_client::simple_client;
 using turner_test::stun_id;
 
-std::vector<std::byte> binding_request ()
+template <typename Message>
+std::vector<std::byte> make (const Message &content)
 {
+	simple_client<stun> client;
 	auto buffer = turner_test::make_buffer();
-	const auto request = make_binding_request(buffer, stun_id);
-	REQUIRE(request);
-	return {request->begin(), request->end()};
+	const auto message = client.make(stun_id, buffer, content);
+	REQUIRE(message);
+	return turner_test::buffer_of(*message);
+}
+
+pal::result<stun::binding::success> binding_response (std::vector<std::byte> received)
+{
+	simple_client<stun> client;
+	return client.expect<stun::binding::success>(stun_id, received);
 }
 
 std::vector<std::byte> binding_request_with_username ()
@@ -57,7 +65,7 @@ std::vector<std::byte> binding_request_with_username ()
 		.finish()
 	;
 	REQUIRE(request);
-	return {request->begin(), request->end()};
+	return turner_test::buffer_of(*request);
 }
 
 TEMPLATE_TEST_CASE("STUN Binding", "", __turner_server_test_transports)
@@ -68,14 +76,13 @@ TEMPLATE_TEST_CASE("STUN Binding", "", __turner_server_test_transports)
 
 	WHEN("the client sends a Binding request")
 	{
-		const auto request = binding_request();
+		const auto request = make(stun::binding::request{});
 		client.send_bytes(request);
 		host.run();
 
 		THEN("it receives its own endpoint")
 		{
-			auto received = client.receive_bytes();
-			const auto response = parse_binding_response(received, received.size(), stun_id);
+			const auto response = binding_response(client.receive_bytes());
 			REQUIRE(response);
 			CHECK(response->xor_mapped_address == turner::transport_address{client.endpoint()});
 
@@ -114,7 +121,7 @@ TEMPLATE_TEST_CASE("STUN Binding", "", __turner_server_test_transports)
 
 	WHEN("the client sends a Binding indication")
 	{
-		client.send_bytes(turner_test::stun_message::binding_indication);
+		client.send_bytes(make(stun::binding::indication{}));
 		host.run();
 
 		THEN("it receives nothing")
@@ -160,8 +167,7 @@ TEMPLATE_TEST_CASE("STUN Binding", "", __turner_server_test_transports)
 					{
 						REQUIRE(host.service_stream_data_results.size() == 1);
 						CHECK(consumed(host.service_stream_data_results[0]) == request.size());
-						auto received = client.receive_bytes();
-						CHECK(parse_binding_response(received, received.size(), stun_id));
+						CHECK(binding_response(client.receive_bytes()));
 					}
 				}
 			}
@@ -175,7 +181,7 @@ TEMPLATE_TEST_CASE("STUN Binding", "", __turner_server_test_transports)
 
 	WHEN("the client sends two Binding requests back to back")
 	{
-		const auto request = binding_request();
+		const auto request = make(stun::binding::request{});
 		if constexpr (TestType::kind == turner::transport::stream)
 		{
 			auto requests = request;
@@ -196,9 +202,8 @@ TEMPLATE_TEST_CASE("STUN Binding", "", __turner_server_test_transports)
 			{
 				const auto *sent = std::get_if<reply>(&action);
 				REQUIRE(sent != nullptr);
-				auto response = turner_test::buffer_of(sent->data);
-				CHECK(parse_binding_response(response, response.size(), stun_id));
-				replies.insert(replies.end(), response.begin(), response.end());
+				CHECK(binding_response(turner_test::buffer_of(sent->data)));
+				replies.insert(replies.end(), sent->data.begin(), sent->data.end());
 			};
 
 			std::vector<std::byte> received;
@@ -230,7 +235,7 @@ TEMPLATE_TEST_CASE("STUN Binding", "", __turner_server_test_transports)
 	{
 		WHEN("more bytes follow the request in its datagram")
 		{
-			auto request = binding_request();
+			auto request = make(stun::binding::request{});
 			request.push_back(turner_test::garbage);
 			client.send_bytes(request);
 			host.run();

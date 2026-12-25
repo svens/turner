@@ -432,6 +432,9 @@ struct stun::binding: method<stun, 0x001, binding>
 	{
 		/// XOR-MAPPED-ADDRESS
 		required<stun::xor_mapped_address> xor_mapped_address;
+
+		/// MAPPED-ADDRESS
+		optional<stun::mapped_address> mapped_address{};
 	};
 
 	/// Binding error response

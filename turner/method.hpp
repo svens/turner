@@ -395,6 +395,18 @@ __method::message<Protocol, Number, Self, Class> deduce_base (
 template <typename Content>
 using base_of = decltype(deduce_base(std::declval<const Content &>()));
 
+template <typename Content>
+concept request_content = std::same_as<base_of<Content>, typename base_of<Content>::method_type::request_type>;
+
+template <typename Content>
+concept indication_content = std::same_as<base_of<Content>, typename base_of<Content>::method_type::indication_type>;
+
+template <typename Content>
+concept success_content = std::same_as<base_of<Content>, typename base_of<Content>::method_type::success_type>;
+
+template <typename Content>
+concept failure_content = std::same_as<base_of<Content>, typename base_of<Content>::method_type::failure_type>;
+
 template <typename Content, typename Protocol>
 concept usable = usable_fields<Protocol>(fields<Content>{})
 	&& ((!has_method_message<Content>) || usable_with<base_of<Content>, Protocol>);

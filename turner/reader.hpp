@@ -257,18 +257,6 @@ consteval bool distinct_fields () noexcept
 template <typename... Content>
 concept distinct_field_types = distinct_fields<Content...>();
 
-template <typename Content>
-concept success_content = std::same_as<
-	__message_content::base_of<Content>,
-	typename __message_content::base_of<Content>::method_type::success_type
->;
-
-template <typename Content>
-concept failure_content = std::same_as<
-	__message_content::base_of<Content>,
-	typename __message_content::base_of<Content>::method_type::failure_type
->;
-
 } // namespace __reader
 
 /// Iterator over values of attributes of type \a Type in validated \a Protocol message. Each element is
@@ -514,10 +502,10 @@ public:
 	template <message_content Content>
 		requires __message_content::usable<Content, Protocol>
 			&& __message_content::has_method_message<Content>
-			&& (__reader::success_content<Content> || __reader::failure_content<Content>)
+			&& (__message_content::success_content<Content> || __message_content::failure_content<Content>)
 	[[nodiscard]] message_writer<Protocol> to_response (const Content &content) && noexcept
 	{
-		constexpr auto response_class = __reader::success_content<Content>
+		constexpr auto response_class = __message_content::success_content<Content>
 			? message_class::success
 			: message_class::failure;
 		return start_response<response_class>(content);
@@ -541,12 +529,12 @@ public:
 	template <message_content Content>
 		requires __message_content::usable<Content, Protocol>
 			&& __message_content::has_method_message<Content>
-			&& (__reader::success_content<Content> || __reader::failure_content<Content>)
+			&& (__message_content::success_content<Content> || __message_content::failure_content<Content>)
 	[[nodiscard]] message_writer<Protocol> to_response (
 		std::span<std::byte> target,
 		const Content &content) && noexcept
 	{
-		constexpr auto response_class = __reader::success_content<Content>
+		constexpr auto response_class = __message_content::success_content<Content>
 			? message_class::success
 			: message_class::failure;
 		return start_response<response_class>(target, content);
