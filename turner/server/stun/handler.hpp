@@ -116,11 +116,8 @@ auto stun_handler<Host, StaticConfig>::on_stream_data (
 			.size = service_stream_data::need_more{.total_size = input.received.size() + 1},
 		};
 	}
-	return
-	{
-		.action = ignore{},
-		.size = service_stream_data::consumed{input.received.size()},
-	};
+	server_.client_channels.release(input.channel);
+	return {.action = close{}};
 }
 
 template <typename Host, typename StaticConfig>

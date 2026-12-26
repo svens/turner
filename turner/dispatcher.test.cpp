@@ -784,7 +784,6 @@ struct stun
 {
 	using protocol_type = turner::stun;
 	using method = turner::stun::binding;
-	static constexpr auto &id = turner_test::stun_id;
 	static constexpr auto &request = turner_test::rfc5769::request;
 
 	static void check (const method::request &)
@@ -811,7 +810,6 @@ struct turn
 {
 	using protocol_type = turner::turn;
 	using method = turner::turn::allocate;
-	static constexpr auto &id = turner_test::stun_id;
 	static constexpr auto &request = turner_test::turn_message::allocate_request;
 
 	static void check (const method::request &content)
@@ -845,7 +843,6 @@ struct msturn
 {
 	using protocol_type = turner::msturn;
 	using method = turner::msturn::allocate;
-	static constexpr auto &id = turner_test::msturn_id;
 	static constexpr auto &request = turner_test::msturn_message::allocate_request;
 
 	static void check (const method::request &content)
@@ -886,16 +883,6 @@ enum class called
 	unhandled_request,
 	unhandled_other,
 };
-
-template <typename Fixture, typename Content>
-std::vector<std::byte> message_of (const Content &content)
-{
-	using protocol_type = typename Fixture::protocol_type;
-	auto buffer = turner_test::make_buffer();
-	const auto message = turner::message_writer<protocol_type>{buffer, Fixture::id, content}.finish();
-	REQUIRE(message);
-	return buffer_of(*message, 64);
-}
 
 TEMPLATE_TEST_CASE("dispatcher", "", stun, turn, msturn)
 {
@@ -1073,14 +1060,14 @@ TEMPLATE_TEST_CASE("dispatcher", "", stun, turn, msturn)
 
 	SECTION("unhandled other")
 	{
-		auto success = message_of<TestType>(TestType::success());
+		auto success = turner_test::make_message<Protocol>(TestType::success());
 		std::ignore = catch_alls.dispatch(parse<Protocol>(success));
 		CHECK(last == called::unhandled_other);
 		CHECK(last_error == turner::errc::unexpected_message_type);
 		CHECK(last_type == method::success::type);
 
 		last = called::none;
-		auto failure = message_of<TestType>(TestType::failure());
+		auto failure = turner_test::make_message<Protocol>(TestType::failure());
 		std::ignore = catch_alls.dispatch(parse<Protocol>(failure));
 		CHECK(last == called::unhandled_other);
 		CHECK(last_error == turner::errc::unexpected_message_type);
@@ -1089,7 +1076,7 @@ TEMPLATE_TEST_CASE("dispatcher", "", stun, turn, msturn)
 
 	SECTION("read failure")
 	{
-		auto success = message_of<TestType>(method::success::type);
+		auto success = turner_test::make_message<Protocol>(method::success::type);
 		std::ignore = dispatcher.dispatch(parse<Protocol>(success));
 		CHECK(last == called::unhandled_other);
 		CHECK(last_error == turner::errc::attribute_not_found);
@@ -1102,11 +1089,11 @@ TEMPLATE_TEST_CASE("dispatcher", "", stun, turn, msturn)
 		CHECK(dispatcher.dispatch(parse<Protocol>(request)));
 		CHECK(last == called::request);
 
-		auto success = message_of<TestType>(TestType::success());
+		auto success = turner_test::make_message<Protocol>(TestType::success());
 		CHECK(dispatcher.dispatch(parse<Protocol>(success)));
 		CHECK(last == called::success);
 
-		auto failure = message_of<TestType>(TestType::failure());
+		auto failure = turner_test::make_message<Protocol>(TestType::failure());
 		std::ignore = dispatcher.dispatch(parse<Protocol>(failure));
 		CHECK(last == called::unhandled_other);
 		CHECK(last_type == method::failure::type);
@@ -1127,7 +1114,7 @@ TEMPLATE_TEST_CASE("dispatcher", "", stun, turn, msturn)
 		CHECK(reordered.dispatch(parse<Protocol>(request)));
 		CHECK(last == called::request);
 
-		auto success = message_of<TestType>(TestType::success());
+		auto success = turner_test::make_message<Protocol>(TestType::success());
 		std::ignore = reordered.dispatch(parse<Protocol>(success));
 		CHECK(last == called::unhandled_other);
 		CHECK(last_error == turner::errc::unexpected_message_type);
@@ -1249,7 +1236,7 @@ TEST_CASE("dispatcher/protocol specific")
 
 		SECTION("request")
 		{
-			auto request = message_of<turn>(turner::turn::allocate::request::type);
+			auto request = turner_test::make_message<turner::turn>(turner::turn::allocate::request::type);
 			std::ignore = dispatcher.dispatch(parse<turner::turn>(request));
 			CHECK(last == called::unhandled_request);
 			CHECK(last_error == turner::errc::attribute_not_found);
@@ -1257,7 +1244,7 @@ TEST_CASE("dispatcher/protocol specific")
 
 		SECTION("indication")
 		{
-			auto indication = message_of<turn>(turner::turn::send_indication::indication::type);
+			auto indication = turner_test::make_message<turner::turn>(turner::turn::send_indication::indication::type);
 			std::ignore = dispatcher.dispatch(parse<turner::turn>(indication));
 			CHECK(last == called::unhandled_other);
 			CHECK(last_error == turner::errc::attribute_not_found);
@@ -1296,7 +1283,7 @@ TEST_CASE("dispatcher/protocol specific")
 
 	SECTION("stun method on turn")
 	{
-		auto request = message_of<turn>(turner::stun::binding::request::type);
+		auto request = turner_test::make_message<turner::turn>(turner::stun::binding::request::type);
 		const auto response = turner::message_dispatcher<turner::turn>{}
 			.on<turner::stun::binding::request>([&last](auto) -> written
 			{

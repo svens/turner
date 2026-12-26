@@ -21,6 +21,10 @@ list(APPEND turner_server_sources
 )
 
 list(APPEND turner_server_test_sources
+	turner/server/test.hpp
 	turner/server/id.test.cpp
 	turner/server/slot_table.test.cpp
+
+	# STUN
+	turner/server/stun/binding.test.cpp
 )

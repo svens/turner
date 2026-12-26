@@ -16,7 +16,7 @@ list(APPEND turner_app_server_test_sources
 	app/server_test/network.test.cpp
 	app/server_test/scenario/test.hpp
 	app/server_test/scenario/datagram.test.cpp
-	app/server_test/scenario/stream.test.hpp
+	app/server_test/scenario/message.test.cpp
 	app/server_test/scenario/stream.test.cpp
 	app/server_test/violation.cpp
 

@@ -5,7 +5,6 @@
  * State shared by the server and its protocol handlers
  */
 
-#include <turner/server/host.hpp>
 #include <turner/server/id.hpp>
 #include <turner/server/session.hpp>
 #include <turner/server/slot_table.hpp>
@@ -28,22 +27,12 @@ struct server_context
 
 	/// Construct with no open client channels
 	explicit server_context (Host &host) noexcept;
-
-	/// Close \a channel on the host and release it
-	void close (client_channel_id channel) noexcept;
 };
 
 template <typename Host, typename StaticConfig>
 server_context<Host, StaticConfig>::server_context (Host &host) noexcept
 	: host{host}
 {
-}
-
-template <typename Host, typename StaticConfig>
-void server_context<Host, StaticConfig>::close (client_channel_id channel) noexcept
-{
-	host.hook(client_channel_close{.channel = channel});
-	client_channels.release(channel);
 }
 
 } // namespace turner::server

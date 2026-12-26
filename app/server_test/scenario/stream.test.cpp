@@ -1,5 +1,4 @@
 #include <app/server_test/scenario/test.hpp>
-#include <app/server_test/scenario/stream.test.hpp>
 #include <app/server_test/client.hpp>
 #include <app/server_test/host.hpp>
 #include <app/server_test/network.hpp>
@@ -13,6 +12,8 @@
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
+#include <cstddef>
+#include <span>
 #include <tuple>
 #include <variant>
 #include <vector>
@@ -21,6 +22,7 @@ namespace
 {
 
 using turner::server::client_channel_id;
+using turner::server::close;
 using turner::server::service_stream_opened;
 using turner::server_test::client;
 using turner::server_test::consumed;
@@ -29,10 +31,11 @@ using turner::server_test::need_more;
 using turner::server_test::network;
 using turner::server_test::opened;
 using turner::server_test::static_config;
-using turner::server_test::stun_request;
 using turner::server_test::tcp_v4;
 using turner::server_test::tcp_v6;
 using turner_test::msturn_message::pseudo_tls_client_hello;
+
+const std::span<const std::byte> stun_request{turner_test::rfc5769::request};
 
 TEMPLATE_TEST_CASE("stream of unknown protocol", "", __turner_server_test_stream_transports)
 {
@@ -47,7 +50,8 @@ TEMPLATE_TEST_CASE("stream of unknown protocol", "", __turner_server_test_stream
 
 	THEN("the server closes the stream")
 	{
-		CHECK(host.client_channel_close_calls == std::vector{channel});
+		REQUIRE(host.service_stream_data_results.size() == 1);
+		CHECK(std::holds_alternative<close>(host.service_stream_data_results[0].action));
 		CHECK(host.client_channels[channel.index()] == client_channel_id{});
 	}
 
@@ -63,7 +67,6 @@ TEMPLATE_TEST_CASE("stream of unknown protocol", "", __turner_server_test_stream
 			CHECK(host.service_stream_opened_results.empty());
 			CHECK(host.service_stream_data_results.empty());
 			CHECK(host.service_stream_closed_inputs.empty());
-			CHECK(host.client_channel_close_calls.empty());
 		}
 	}
 
@@ -165,7 +168,6 @@ TEMPLATE_TEST_CASE("client closes its stream", "", __turner_server_test_stream_t
 		{
 			CHECK(host.service_stream_closed_inputs == std::vector{channel});
 			CHECK(host.client_channels[channel.index()] == client_channel_id{});
-			CHECK(host.client_channel_close_calls.empty());
 
 			AND_WHEN("a new client connects")
 			{

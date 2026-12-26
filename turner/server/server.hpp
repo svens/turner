@@ -139,13 +139,8 @@ auto server<Host, StaticConfig>::on (const time_point &now, const service_stream
 		case session_protocol::other:
 			break;
 	}
-	context_.close(input.channel);
-
-	return
-	{
-		.action = ignore{},
-		.size = service_stream_data::consumed{input.received.size()},
-	};
+	context_.client_channels.release(input.channel);
+	return {.action = close{}};
 }
 
 template <typename Host, typename StaticConfig>

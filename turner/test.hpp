@@ -11,7 +11,9 @@
 #include <turner/integrity.hpp>
 #include <turner/msturn.hpp>
 #include <turner/reader.hpp>
+#include <turner/stun.hpp>
 #include <turner/value.hpp>
+#include <turner/writer.hpp>
 #include <pal/net/ip/address_v4.hpp>
 #include <pal/net/ip/address_v6.hpp>
 #include <pal/net/ip/port_type.hpp>
@@ -488,6 +490,28 @@ inline std::vector<std::byte> buffer_of (std::span<const std::byte> bytes, size_
 	std::vector<std::byte> buffer{bytes.begin(), bytes.end()};
 	buffer.resize(buffer.size() + trailing, garbage);
 	return buffer;
+}
+
+template <typename Protocol>
+constexpr const typename Protocol::transaction_id &transaction_id () noexcept
+{
+	if constexpr (std::same_as<typename Protocol::transaction_id, turner::stun::transaction_id>)
+	{
+		return stun_id;
+	}
+	else
+	{
+		return msturn_id;
+	}
+}
+
+template <typename Protocol, typename Content>
+std::vector<std::byte> make_message (const Content &content, size_t trailing = 0)
+{
+	auto buffer = make_buffer();
+	const auto message = turner::message_writer<Protocol>{buffer, transaction_id<Protocol>(), content}.finish();
+	REQUIRE(message);
+	return buffer_of(*message, trailing);
 }
 
 template <typename Protocol>

@@ -5,7 +5,6 @@
 #include <turner/field.hpp>
 #include <turner/protocol_error.hpp>
 #include <turner/stun.hpp>
-#include <turner/writer.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
@@ -26,6 +25,7 @@ using turner_test::bytes;
 using turner_test::failed;
 using turner_test::hex;
 using turner_test::make_buffer;
+using turner_test::make_message;
 using turner_test::peer_address;
 using turner_test::server_address;
 using turner_test::stun_id;
@@ -61,19 +61,6 @@ concept has_success = requires { typename Method::success; };
 
 static_assert(!can_make<stun, stun::credentials>);
 static_assert(!can_expect<stun, stun::challenge>);
-
-template <typename Fixture, typename Content>
-std::vector<std::byte> message_of (const Content &content)
-{
-	auto buffer = make_buffer();
-	const auto message = turner::message_writer<typename Fixture::protocol_type>{
-		buffer,
-		Fixture::transaction_id,
-		content
-	}.finish();
-	REQUIRE(message);
-	return buffer_of(*message);
-}
 
 TEMPLATE_TEST_CASE("simple_client", "", stun_binding)
 {
@@ -128,7 +115,7 @@ TEMPLATE_TEST_CASE("simple_client", "", stun_binding)
 		{
 			const auto response = client.template expect<success>(id, received);
 			REQUIRE(response);
-			CHECK(hex(message_of<TestType>(*response)) == hex(message_of<TestType>(TestType::success())));
+			CHECK(hex(make_message<Protocol>(*response)) == hex(make_message<Protocol>(TestType::success())));
 		};
 
 		const auto check_error = [&](std::vector<std::byte> received, std::error_code expected)
@@ -138,7 +125,7 @@ TEMPLATE_TEST_CASE("simple_client", "", stun_binding)
 			CHECK(response.error() == expected);
 		};
 
-		auto received = message_of<TestType>(TestType::success());
+		auto received = make_message<Protocol>(TestType::success());
 
 		SECTION("expect: success")
 		{
@@ -183,7 +170,7 @@ TEMPLATE_TEST_CASE("simple_client", "", stun_binding)
 		SECTION("expect: failure")
 		{
 			const typename method::failure content{.error_code = protocol_errc::unauthorized};
-			check_error(message_of<TestType>(content), protocol_errc::unauthorized);
+			check_error(make_message<Protocol>(content), protocol_errc::unauthorized);
 		}
 
 		SECTION("expect: failure without ERROR-CODE")
@@ -191,7 +178,7 @@ TEMPLATE_TEST_CASE("simple_client", "", stun_binding)
 			struct failure_without_error_code: method::failure_type
 			{
 			};
-			check_error(message_of<TestType>(failure_without_error_code{}), errc::attribute_not_found);
+			check_error(make_message<Protocol>(failure_without_error_code{}), errc::attribute_not_found);
 		}
 	}
 }

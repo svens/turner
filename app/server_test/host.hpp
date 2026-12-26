@@ -10,7 +10,6 @@
 #include <app/server_test/server.hpp>
 #include <app/server_test/static_config.hpp>
 #include <turner/server/event.hpp>
-#include <turner/server/host.hpp>
 #include <turner/server/id.hpp>
 #include <array>
 #include <cstddef>
@@ -42,9 +41,6 @@ public:
 	/// Clear every recording
 	void clear_recordings () noexcept;
 
-	/// Hook: the server closes client channel of \a request
-	void hook (const server::client_channel_close &request) noexcept;
-
 	/// Live client channels, indexed by id index; a default id marks a free slot
 	std::array<server::client_channel_id, static_config::max_client_channels> client_channels{};
 
@@ -60,16 +56,11 @@ public:
 	/// Client channels of service stream closed inputs, oldest first
 	std::vector<server::client_channel_id> service_stream_closed_inputs{};
 
-	/// Recorded calls of the client channel close hook, oldest first
-	std::vector<server::client_channel_id> client_channel_close_calls{};
-
 private:
 
 	network &network_;
 	clock::time_point now_{};
 	std::size_t inputs_ = 0;
-	std::array<server::client_channel_id, static_config::max_client_channels> input_close_calls_{};
-	std::size_t input_close_call_count_ = 0;
 	std::vector<server::client_channel_id> connection_channels_{};
 	std::array<std::size_t, static_config::max_client_channels> channel_connections_{};
 	std::vector<network::bytes> action_bytes_{};
@@ -82,7 +73,6 @@ private:
 	template <typename Result>
 	void record (std::vector<Result> &recording, Result result);
 	void after_input ();
-	void apply_closes ();
 	void release (server::client_channel_id channel);
 	server::client_channel_id &channel_of (std::size_t index);
 };

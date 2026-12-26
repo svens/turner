@@ -3,18 +3,16 @@
 #include <app/server_test/host.hpp>
 #include <app/server_test/network.hpp>
 #include <app/server_test/transport.hpp>
-#include <turner/server/event.hpp>
 #include <turner/test.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <string_view>
-#include <variant>
 
 namespace
 {
 
-using turner::server::ignore;
+using turner::server_test::check_ignored;
 using turner::server_test::client;
 using turner::server_test::host;
 using turner::server_test::network;
@@ -37,9 +35,7 @@ TEMPLATE_TEST_CASE("datagram of unknown protocol", "", __turner_server_test_data
 
 		THEN("it is ignored")
 		{
-			REQUIRE(host.service_datagram_results.size() == 1);
-			CHECK(std::holds_alternative<ignore>(host.service_datagram_results[0].action));
-			CHECK(client.receive_bytes().empty());
+			check_ignored(host, client);
 		}
 	}
 }

@@ -30,6 +30,11 @@ struct reply
 	std::span<const std::byte> data;
 };
 
+/// Close the stream of the input and drop its bytes; its client channel is already released
+struct close
+{
+};
+
 /// Datagram received on a service socket: a server socket bound to an advertised service address
 struct service_datagram
 {
@@ -114,10 +119,10 @@ struct service_stream_data
 	struct result
 	{
 		/// Action to carry out
-		std::variant<ignore, reply> action;
+		std::variant<ignore, reply, close> action;
 
-		/// Bytes consumed, or more bytes needed
-		std::variant<consumed, need_more> size;
+		/// Bytes consumed, or more bytes needed; without meaning if \c action is server::close
+		std::variant<consumed, need_more> size{};
 	};
 };
 

@@ -42,17 +42,7 @@ void host::clear_recordings () noexcept
 	service_stream_opened_results.clear();
 	service_stream_data_results.clear();
 	service_stream_closed_inputs.clear();
-	client_channel_close_calls.clear();
 	action_bytes_.clear();
-}
-
-void host::hook (const server::client_channel_close &request) noexcept
-{
-	if (input_close_call_count_ < input_close_calls_.size())
-	{
-		input_close_calls_[input_close_call_count_] = request.channel;
-	}
-	++input_close_call_count_;
 }
 
 void host::on (const network::datagram_arrived &event)
@@ -80,7 +70,6 @@ void host::on (const network::datagram_arrived &event)
 		network_.send_to(datagram.destination, datagram.source, reply->data);
 	}
 	record(service_datagram_results, result);
-	apply_closes();
 }
 
 void host::on (const network::stream_bytes_arrived &event)
@@ -104,7 +93,6 @@ void host::on (const network::stream_bytes_arrived &event)
 		});
 		after_input();
 		service_stream_opened_results.push_back(result);
-		apply_closes();
 
 		if (const auto *accept = std::get_if<server::service_stream_opened::accept>(&result.action))
 		{
@@ -162,7 +150,12 @@ void host::feed (std::size_t index)
 		{
 			from_host.insert(from_host.end(), reply->data.begin(), reply->data.end());
 		}
-		apply_closes();
+		else if (std::holds_alternative<server::close>(result.action))
+		{
+			connection.from_host.closed = true;
+			release(channel);
+			break;
+		}
 
 		const auto *consumed = std::get_if<server::service_stream_data::consumed>(&result.size);
 		if (consumed == nullptr)
@@ -195,7 +188,6 @@ void host::on (const network::stream_closed &event)
 		service_stream_closed_inputs.push_back(channel);
 		release(channel);
 		after_input();
-		apply_closes();
 	}
 }
 
@@ -214,32 +206,6 @@ void host::after_input ()
 	if (++inputs_ > max_inputs_per_run)
 	{
 		violation("run exceeded {} inputs", max_inputs_per_run);
-	}
-
-	if (input_close_call_count_ > input_close_calls_.size())
-	{
-		violation("{} client channel close calls in one input", input_close_call_count_);
-	}
-
-	for (const auto channel: std::span{input_close_calls_}.first(input_close_call_count_))
-	{
-		if (channel.index() >= client_channels.size() || client_channels[channel.index()] != channel)
-		{
-			violation("client channel close of channel {} that is not live", channel.index());
-		}
-		client_channels[channel.index()] = {};
-		client_channel_close_calls.push_back(channel);
-	}
-}
-
-void host::apply_closes ()
-{
-	const auto calls = std::span{input_close_calls_}.first(input_close_call_count_);
-	input_close_call_count_ = 0;
-	for (const auto channel: calls)
-	{
-		network_.connections[channel_connections_[channel.index()]].from_host.closed = true;
-		release(channel);
 	}
 }
 
