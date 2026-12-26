@@ -7,7 +7,7 @@ endif()
 
 FetchContent_Declare(pal
 	GIT_REPOSITORY https://github.com/svens/pal.git
-	GIT_TAG b3117fce0e7a8090186574e86b7e780e2e4987ee
+	GIT_TAG db049aafb4ae8486a2b6e29062f4b7abff7faf86
 )
 FetchContent_MakeAvailable(pal)
 

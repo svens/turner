@@ -11,11 +11,8 @@ build all: action
 build bench: action
   name = bench
 
-build coverage-html: action
-  name = coverage-html
-
-build coverage-lcov: action
-  name = coverage-lcov
+build coverage: action
+  name = coverage
 
 build fuzz-check: action
   name = fuzz-check

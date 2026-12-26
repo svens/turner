@@ -32,7 +32,7 @@ add_library(turner::turner ALIAS turner)
 target_include_directories(turner PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
 target_link_libraries(turner PUBLIC pal::pal PRIVATE turner_cxx_warnings)
 
-list(APPEND turner_test_libraries turner::turner)
+list(APPEND turner_test_libraries $<LINK_LIBRARY:WHOLE_ARCHIVE,turner::turner>)
 
 if(TURNER_SERVER)
 	add_library(turner_server ${turner_server_sources})
@@ -40,7 +40,7 @@ if(TURNER_SERVER)
 	target_link_libraries(turner_server PUBLIC turner::turner PRIVATE turner_cxx_warnings)
 
 	list(APPEND turner_test_sources ${turner_server_test_sources})
-	list(APPEND turner_test_libraries turner::server)
+	list(APPEND turner_test_libraries $<LINK_LIBRARY:WHOLE_ARCHIVE,turner::server>)
 endif()
 
 if(TURNER_CLIENT)
@@ -67,6 +67,9 @@ if(PROJECT_IS_TOP_LEVEL)
 	target_link_libraries(turner-test PRIVATE turner_cxx_test ${turner_test_libraries})
 	set_target_properties(turner-test PROPERTIES LINK_LIBRARIES_STRATEGY REORDER_FREELY)
 	add_test(NAME turner-test COMMAND turner-test --skip-benchmarks)
+	set_tests_properties(turner-test PROPERTIES
+		ENVIRONMENT LLVM_PROFILE_FILE=${CMAKE_CURRENT_BINARY_DIR}/coverage/turner-test.profraw
+	)
 
 	if(TURNER_APPS)
 		add_library(turner_server_test_fakes STATIC ${turner_app_server_test_fakes_sources})
@@ -77,8 +80,12 @@ if(PROJECT_IS_TOP_LEVEL)
 			turner_cxx_test
 			turner_server_test_fakes
 			turner::simple_client
+			$<LINK_LIBRARY:WHOLE_ARCHIVE,turner::server>
 		)
 		add_test(NAME turner-server_test COMMAND turner-server_test --skip-benchmarks)
+		set_tests_properties(turner-server_test PROPERTIES
+			ENVIRONMENT LLVM_PROFILE_FILE=${CMAKE_CURRENT_BINARY_DIR}/coverage/turner-server_test.profraw
+		)
 	endif()
 
 	if(TURNER_FUZZ)
