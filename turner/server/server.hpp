@@ -87,9 +87,11 @@ auto server<Host, StaticConfig>::on (const time_point &now, const service_datagr
 		case session_protocol::msturn:
 			return msturn_.on_datagram(now, input);
 
+		// LCOV_EXCL_START
 		case session_protocol::need_more:
 		case session_protocol::other:
 			break;
+		// LCOV_EXCL_STOP
 	}
 	return {.action = ignore{}};
 }

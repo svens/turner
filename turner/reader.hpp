@@ -257,6 +257,12 @@ consteval bool distinct_fields () noexcept
 template <typename... Content>
 concept distinct_field_types = distinct_fields<Content...>();
 
+template <typename Content>
+consteval message_class response_class_of () noexcept
+{
+	return __message_content::success_content<Content> ? message_class::success : message_class::failure;
+}
+
 } // namespace __reader
 
 /// Iterator over values of attributes of type \a Type in validated \a Protocol message. Each element is
@@ -505,10 +511,7 @@ public:
 			&& (__message_content::success_content<Content> || __message_content::failure_content<Content>)
 	[[nodiscard]] message_writer<Protocol> to_response (const Content &content) && noexcept
 	{
-		constexpr auto response_class = __message_content::success_content<Content>
-			? message_class::success
-			: message_class::failure;
-		return start_response<response_class>(content);
+		return start_response<__reader::response_class_of<Content>()>(content);
 	}
 
 	/// As to_response(const Content &), for \a content without method base: response class is \a Class.
@@ -534,10 +537,7 @@ public:
 		std::span<std::byte> target,
 		const Content &content) && noexcept
 	{
-		constexpr auto response_class = __message_content::success_content<Content>
-			? message_class::success
-			: message_class::failure;
-		return start_response<response_class>(target, content);
+		return start_response<__reader::response_class_of<Content>()>(target, content);
 	}
 
 	/// As to_response(std::span<std::byte>, const Content &), for \a content without method base: response class is

@@ -347,10 +347,7 @@ struct field_list
 struct collect_types
 {
 	template <typename... Member>
-	constexpr field_list<Member...> operator() (Member &...) const noexcept
-	{
-		return {};
-	}
+	field_list<Member...> operator() (Member &...) const noexcept;
 };
 
 template <typename Content>

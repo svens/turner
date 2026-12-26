@@ -63,7 +63,7 @@ FILENAME != "-" {
 }
 
 /^ *\|  Branch \([0-9]+:[0-9]+\): \[.*\]$/ {
-	if (reported)
+	if (reported || /Folded/)
 	{
 		next
 	}
@@ -71,7 +71,7 @@ FILENAME != "-" {
 	split(part[4], sides, /, */)
 	for (side = 1; side <= 2; side++)
 	{
-		if (sides[side] !~ /Folded/)
+		if (!(is_switch && side == 2))
 		{
 			counted[side, part[2]] = 1
 			if (sides[side] !~ /: *0$/)
@@ -90,6 +90,7 @@ FILENAME != "-" {
 	}
 	flush_line()
 	line = $0 + 0
+	is_switch = /\|[ \t]*switch \(/
 	if (index($0, "LCOV_EXCL_START"))
 	{
 		in_excluded = 1

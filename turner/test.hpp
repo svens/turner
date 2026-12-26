@@ -14,6 +14,7 @@
 #include <turner/stun.hpp>
 #include <turner/value.hpp>
 #include <turner/writer.hpp>
+#include <pal/codec.hpp>
 #include <pal/net/ip/address_v4.hpp>
 #include <pal/net/ip/address_v6.hpp>
 #include <pal/net/ip/port_type.hpp>
@@ -25,7 +26,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -39,22 +39,8 @@ using turner::__wire::bytes;
 
 inline std::vector<std::byte> to_bytes (std::string_view hex)
 {
-	if (hex.size() % 2 != 0)
-	{
-		throw std::invalid_argument{"odd number of hex digits"};
-	}
-
-	std::vector<std::byte> result(hex.size() / 2);
-	for (size_t i = 0; i < result.size(); ++i)
-	{
-		const auto high = turner::__wire::hex_digit(hex[2 * i]);
-		const auto low = turner::__wire::hex_digit(hex[2 * i + 1]);
-		if (high == turner::__wire::invalid_hex_digit || low == turner::__wire::invalid_hex_digit)
-		{
-			throw std::invalid_argument{"invalid hex digit"};
-		}
-		result[i] = static_cast<std::byte>((high << 4) | low);
-	}
+	std::vector<std::byte> result(pal::convert_max_size(pal::hex_decode, hex));
+	REQUIRE(pal::convert(pal::hex_decode, result, hex).ec == std::errc{});
 	return result;
 }
 

@@ -86,7 +86,7 @@ inline bool matches_at (
 
 inline constexpr uint8_t invalid_hex_digit = 16;
 
-constexpr uint8_t hex_digit (char c) noexcept
+consteval uint8_t hex_digit (char c) noexcept
 {
 	if ('0' <= c && c <= '9')
 	{
