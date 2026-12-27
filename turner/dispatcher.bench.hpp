@@ -148,7 +148,8 @@ struct unregistered_other
 	{
 		return message_of<turn>(
 			stun_id,
-			turn::allocate::success{
+			turn::allocate::success
+			{
 				.xor_relayed_address = {peer_address},
 				.lifetime = 600s,
 				.xor_mapped_address = peer_address,
@@ -199,7 +200,8 @@ struct send_request
 	{
 		return message_of<msturn>(
 			msturn_id,
-			msturn::send_request::request{
+			msturn::send_request::request
+			{
 				.destination_address = peer_address,
 				.data = payload,
 				.ms_version = msturn::protocol_version::v4,

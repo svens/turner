@@ -261,10 +261,7 @@
 		{
 			"name": "linux-clang-coverage",
 			"inherits": "default",
-			"configurePreset": "linux-clang-coverage",
-			"environment": {
-				"LLVM_PROFILE_FILE": "${sourceDir}/.build/${presetName}/turner_test-%p.profraw"
-			}
+			"configurePreset": "linux-clang-coverage"
 		},
 		{
 			"name": "macos-clang-debug",
@@ -284,10 +281,7 @@
 		{
 			"name": "macos-clang-coverage",
 			"inherits": "default",
-			"configurePreset": "macos-clang-coverage",
-			"environment": {
-				"LLVM_PROFILE_FILE": "${sourceDir}/.build/${presetName}/turner_test-%p.profraw"
-			}
+			"configurePreset": "macos-clang-coverage"
 		},
 		{
 			"name": "macos-gcc-debug",

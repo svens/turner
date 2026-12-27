@@ -70,7 +70,8 @@ TEST_CASE("protocol_error")
 
 	SECTION("protocol_error: result compares code only")
 	{
-		const pal::result<turner::protocol_error> result{
+		const pal::result<turner::protocol_error> result
+		{
 			std::in_place,
 			turner::protocol_errc::stale_nonce,
 			"nonce expired",

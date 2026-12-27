@@ -158,7 +158,8 @@ static_assert(!can_list_unknown<msturn::credentials, msturn::challenge>);
 
 constexpr turner::transport_address ipv6_peer_address
 {
-	pal::net::ip::address_v6{
+	pal::net::ip::address_v6
+	{
 		pal::net::ip::address_v6::bytes_type{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}
 	},
 	pal::net::ip::port_type{32853},
@@ -196,17 +197,11 @@ constexpr payload_case payload_cases[] =
 	{"abcd", "61626364", "001c", "0028", "00130004" "61626364", "0004", "000c"},
 };
 
-constexpr auto pseudo_tls_client_hello = turner_test::bytes(
-	"16" "0301" "002d" "01" "000029" "0301"
-	"11121314" "21222324252627283132333435363738414243444546474851525354"
-	"00" "0002" "0018" "01" "00"
-);
-
 TEST_CASE("msturn")
 {
 	SECTION("parse_pseudo_tls")
 	{
-		const std::span<const std::byte> hello{pseudo_tls_client_hello};
+		const std::span<const std::byte> hello{turner_test::msturn_message::pseudo_tls_client_hello};
 
 		SECTION("whole")
 		{
@@ -268,11 +263,12 @@ TEST_CASE("msturn")
 
 	SECTION("peek")
 	{
+		using turner_test::msturn_message::mturn_packet;
+
 		static constexpr auto minimal_message = turner_test::bytes(
 			"00060008" "2112a442" "01020304" "05060708" "090a0b0c"
 			"000f0004" "72c64bc6"
 		);
-		static constexpr auto mturn_packet = turner_test::bytes("ff10000b" "1112131415161718" "616263");
 
 		SECTION("message")
 		{
@@ -581,7 +577,8 @@ TEST_CASE("msturn")
 			.append(id_hex)
 			.append(cookie_hex)
 			.append(ipv6 ? ipv6_peer_hex : ipv4_peer_hex)
-			.append(c.data_hex);
+			.append(c.data_hex)
+		;
 		CHECK(hex(message) == expected);
 		CHECK(message.data() == buffer.data() + payload_offset - prefix);
 		check_only_frame_written(buffer, message);
@@ -635,7 +632,8 @@ TEST_CASE("msturn")
 		REQUIRE(request->ms_version);
 		CHECK(*request->ms_version == msturn::protocol_version::v4);
 		REQUIRE(request->ms_service_quality);
-		CHECK(*request->ms_service_quality == msturn::service_quality{
+		CHECK(*request->ms_service_quality == msturn::service_quality
+		{
 			.stream = msturn::stream_type::audio,
 			.quality = msturn::delivery::best_effort,
 		});
@@ -653,12 +651,15 @@ TEST_CASE("msturn")
 	SECTION("allocate: request round trip")
 	{
 		auto buffer = make_buffer();
-		const auto message = turner::message_writer<msturn>{
+		const auto message = turner::message_writer<msturn>
+		{
 			buffer,
 			msturn_id,
-			msturn::allocate::request{
+			msturn::allocate::request
+			{
 				.ms_version = msturn::protocol_version::v6,
-				.ms_service_quality = msturn::service_quality{
+				.ms_service_quality = msturn::service_quality
+				{
 					.stream = msturn::stream_type::video,
 					.quality = msturn::delivery::reliable,
 				},
@@ -668,7 +669,8 @@ TEST_CASE("msturn")
 				.ms_sequence_number = msturn::sequence_number{.connection_id = {}, .sequence = 7},
 				.multiplexed_session_id = session_id,
 			}
-		}.finish();
+		}
+		.finish();
 		REQUIRE(message);
 
 		std::vector<std::byte> copy;
@@ -694,10 +696,12 @@ TEST_CASE("msturn")
 	SECTION("allocate: success round trip")
 	{
 		auto buffer = make_buffer();
-		const auto message = turner::message_writer<msturn>{
+		const auto message = turner::message_writer<msturn>
+		{
 			buffer,
 			msturn_id,
-			msturn::allocate::success{
+			msturn::allocate::success
+			{
 				.lifetime = 600s,
 				.xor_mapped_address = peer_address,
 				.mapped_address = server_address,
@@ -707,7 +711,8 @@ TEST_CASE("msturn")
 				.ms_sequence_number = msturn::sequence_number{.connection_id = {}, .sequence = 0},
 				.multiplexed_session_id = session_id,
 			}
-		}.finish();
+		}
+		.finish();
 		REQUIRE(message);
 
 		std::vector<std::byte> copy;
@@ -761,17 +766,20 @@ TEST_CASE("msturn")
 	SECTION("allocate: failure with details round trip")
 	{
 		auto buffer = make_buffer();
-		const auto message = turner::message_writer<msturn>{
+		const auto message = turner::message_writer<msturn>
+		{
 			buffer,
 			msturn_id,
 			msturn::allocate::failure{.error_code = turner::protocol_errc::try_alternate}
 		}
-			.write(msturn::error_details{
-				.ms_version = msturn::protocol_version::v4,
-				.unknown_attributes = turner::attribute_type_list{{0x0024, 0x0025}},
-				.alternate_server = server_address,
-				.ms_alternate_host_name = "relay.example.org",
-			}).finish();
+		.write(msturn::error_details
+		{
+			.ms_version = msturn::protocol_version::v4,
+			.unknown_attributes = turner::attribute_type_list{{0x0024, 0x0025}},
+			.alternate_server = server_address,
+			.ms_alternate_host_name = "relay.example.org",
+		})
+		.finish();
 		REQUIRE(message);
 
 		std::vector<std::byte> copy;
@@ -796,7 +804,8 @@ TEST_CASE("msturn")
 		auto buffer = make_buffer();
 		const auto message = turner::message_writer<msturn>{buffer, msturn_id, msturn::allocate::request{}}
 			.write(msturn::diagnostics{.app_id = uint32_t{1}, .secure_tag = tag})
-			.finish();
+			.finish()
+		;
 		REQUIRE(message);
 
 		std::vector<std::byte> copy;
@@ -835,11 +844,13 @@ TEST_CASE("msturn")
 	SECTION("send_request: without data")
 	{
 		auto buffer = make_buffer();
-		const auto message = turner::message_writer<msturn>{
+		const auto message = turner::message_writer<msturn>
+		{
 			buffer,
 			msturn_id,
 			msturn::send_request::request{.destination_address = peer_address}
-		}.finish();
+		}
+		.finish();
 		REQUIRE(message);
 
 		std::vector<std::byte> copy;
@@ -852,13 +863,14 @@ TEST_CASE("msturn")
 	SECTION("send_request: without destination address")
 	{
 		auto buffer = make_buffer();
-		const auto message = turner::message_writer<msturn>{
+		const auto message = turner::message_writer<msturn>
+		{
 			buffer,
 			msturn_id,
 			msturn::send_request::request::type
 		}
-			.write(msturn::data, as_bytes("abc"))
-			.finish();
+		.write(msturn::data, as_bytes("abc"))
+		.finish();
 		REQUIRE(message);
 
 		std::vector<std::byte> copy;
@@ -877,23 +889,26 @@ TEST_CASE("msturn")
 		CHECK(std::ranges::equal(*indication->data, as_bytes("abc")));
 
 		auto written = make_buffer();
-		CHECK(hex(turner::message_writer<msturn>{
+		CHECK(hex(turner::message_writer<msturn>
+		{
 			written,
 			msturn_id,
 			msturn::data_indication::indication{.remote_address = server_address, .data = as_bytes("abc")}
-		}.finish()) == hex(turner_test::msturn_message::data_indication));
+		}
+		.finish()) == hex(turner_test::msturn_message::data_indication));
 	}
 
 	SECTION("data_indication: without data")
 	{
 		auto buffer = make_buffer();
-		const auto message = turner::message_writer<msturn>{
+		const auto message = turner::message_writer<msturn>
+		{
 			buffer,
 			msturn_id,
 			msturn::data_indication::indication::type
 		}
-			.write(msturn::remote_address, peer_address)
-			.finish();
+		.write(msturn::remote_address, peer_address)
+		.finish();
 		REQUIRE(message);
 
 		std::vector<std::byte> copy;
@@ -924,21 +939,27 @@ TEST_CASE("msturn")
 		);
 
 		auto written = make_buffer();
-		CHECK(hex(turner::message_writer<msturn>{
+		CHECK(hex(turner::message_writer<msturn>
+		{
 			written,
 			msturn_id,
 			msturn::set_active_destination::request{.destination_address = server_address}
-		}.finish()) == hex(turner_test::msturn_message::set_active_destination_request));
-		CHECK(hex(turner::message_writer<msturn>{
+		}
+		.finish()) == hex(turner_test::msturn_message::set_active_destination_request));
+		CHECK(hex(turner::message_writer<msturn>
+		{
 			written,
 			msturn_id,
 			msturn::set_active_destination::success{}
-		}.finish()) == hex(turner_test::msturn_message::set_active_destination_success));
-		CHECK(hex(turner::message_writer<msturn>{
+		}
+		.finish()) == hex(turner_test::msturn_message::set_active_destination_success));
+		CHECK(hex(turner::message_writer<msturn>
+		{
 			written,
 			msturn_id,
 			msturn::set_active_destination::failure{.error_code = turner::protocol_errc::unauthorized}
-		}.finish()) == hex(turner_test::msturn_message::set_active_destination_error));
+		}
+		.finish()) == hex(turner_test::msturn_message::set_active_destination_error));
 	}
 
 	SECTION("set_active_destination: without destination address")

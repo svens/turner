@@ -9,8 +9,12 @@
 #include <turner/__wire.hpp>
 #include <turner/error.hpp>
 #include <turner/integrity.hpp>
+#include <turner/msturn.hpp>
 #include <turner/reader.hpp>
+#include <turner/stun.hpp>
 #include <turner/value.hpp>
+#include <turner/writer.hpp>
+#include <pal/codec.hpp>
 #include <pal/net/ip/address_v4.hpp>
 #include <pal/net/ip/address_v6.hpp>
 #include <pal/net/ip/port_type.hpp>
@@ -22,9 +26,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -35,23 +39,20 @@ using turner::__wire::bytes;
 
 inline std::vector<std::byte> to_bytes (std::string_view hex)
 {
-	if (hex.size() % 2 != 0)
-	{
-		throw std::invalid_argument{"odd number of hex digits"};
-	}
-
-	std::vector<std::byte> result(hex.size() / 2);
-	for (size_t i = 0; i < result.size(); ++i)
-	{
-		const auto high = turner::__wire::hex_digit(hex[2 * i]);
-		const auto low = turner::__wire::hex_digit(hex[2 * i + 1]);
-		if (high == turner::__wire::invalid_hex_digit || low == turner::__wire::invalid_hex_digit)
-		{
-			throw std::invalid_argument{"invalid hex digit"};
-		}
-		result[i] = static_cast<std::byte>((high << 4) | low);
-	}
+	std::vector<std::byte> result(pal::convert_max_size(pal::hex_decode, hex));
+	REQUIRE(pal::convert(pal::hex_decode, result, hex).ec == std::errc{});
 	return result;
+}
+
+inline std::vector<std::byte> framed (
+	std::span<const std::byte> message,
+	turner::msturn::frame_kind kind = turner::msturn::frame_kind::control)
+{
+	std::vector<std::byte> buffer(turner::msturn::frame_header_size + message.size());
+	const auto payload = std::span{buffer}.subspan(turner::msturn::frame_header_size);
+	std::ranges::copy(message, payload.begin());
+	std::ignore = turner::msturn::make_frame(buffer, kind, payload);
+	return buffer;
 }
 
 namespace rfc5769
@@ -323,6 +324,14 @@ inline constexpr auto set_active_destination_request_0x8028 = bytes(
 	"80280004" "deadbeef"
 );
 
+inline constexpr auto mturn_packet = bytes("ff10000b" "1112131415161718" "616263");
+
+inline constexpr auto pseudo_tls_client_hello = bytes(
+	"16" "0301" "002d" "01" "000029" "0301"
+	"11121314" "2122232425262728" "3132333435363738" "4142434445464748" "51525354"
+	"00" "0002" "0018" "01" "00"
+);
+
 } // namespace msturn_message
 
 namespace integrity_message
@@ -447,8 +456,10 @@ inline constexpr turner::transport_address server_address{test_ipv4, pal::net::i
 
 inline constexpr turner::transport_address rfc5769_ipv6_address
 {
-	pal::net::ip::address_v6{
-		pal::net::ip::address_v6::bytes_type{
+	pal::net::ip::address_v6
+	{
+		pal::net::ip::address_v6::bytes_type
+		{
 			0x20, 0x01, 0x0d, 0xb8, 0x12, 0x34, 0x56, 0x78, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77
 		}
 	},
@@ -465,6 +476,28 @@ inline std::vector<std::byte> buffer_of (std::span<const std::byte> bytes, size_
 	std::vector<std::byte> buffer{bytes.begin(), bytes.end()};
 	buffer.resize(buffer.size() + trailing, garbage);
 	return buffer;
+}
+
+template <typename Protocol>
+constexpr const typename Protocol::transaction_id &transaction_id () noexcept
+{
+	if constexpr (std::same_as<typename Protocol::transaction_id, turner::stun::transaction_id>)
+	{
+		return stun_id;
+	}
+	else
+	{
+		return msturn_id;
+	}
+}
+
+template <typename Protocol, typename Content>
+std::vector<std::byte> make_message (const Content &content, size_t trailing = 0)
+{
+	auto buffer = make_buffer();
+	const auto message = turner::message_writer<Protocol>{buffer, transaction_id<Protocol>(), content}.finish();
+	REQUIRE(message);
+	return buffer_of(*message, trailing);
 }
 
 template <typename Protocol>
@@ -525,7 +558,13 @@ std::string hex (const Message &message)
 inline turner::integrity_credentials integrity_credentials () noexcept
 {
 	namespace m = integrity_message;
-	return {.username = m::username, .realm = m::realm, .nonce = m::nonce, .password = m::password};
+	return
+	{
+		.username = m::username,
+		.realm = m::realm,
+		.nonce = m::nonce,
+		.password = m::password,
+	};
 }
 
 template <typename Protocol>

@@ -51,14 +51,16 @@ keys_type &keys ()
 		.sha1 = valid(stun::sha1_key(credentials)),
 		.sha256 = valid(stun::sha256_key(credentials)),
 		.md5_key_sha256 = valid(stun::integrity_key::sha256(md5_key())),
-		.empty_realm = valid(stun::sha1_key({
+		.empty_realm = valid(stun::sha1_key(
+		{
 			.username = "user",
 			.realm = "",
 			.nonce = "",
 			.password = "pass",
 		})),
 		.rfc5769_short_term = valid(stun::integrity_key::sha1("VOkJxbRl1RmTxUk/WvJxBt")),
-		.rfc5769_long_term = valid(stun::sha1_key({
+		.rfc5769_long_term = valid(stun::sha1_key(
+		{
 			.username = "\xe3\x83\x9e\xe3\x83\x88\xe3\x83\xaa\xe3\x83\x83\xe3\x82\xaf\xe3\x82\xb9",
 			.realm = "example.org",
 			.nonce = "",

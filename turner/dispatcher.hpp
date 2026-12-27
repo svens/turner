@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <system_error>
 #include <tuple>
 #include <type_traits>
@@ -24,6 +25,23 @@ namespace turner
 
 template <typename Protocol, typename... H>
 class message_dispatcher;
+
+namespace __dispatcher
+{
+
+template <typename Protocol, typename Message, typename Method>
+concept has_success = std::same_as<__message_content::base_of<Message>, typename Method::request_type>
+	&& message_content<typename Method::success>
+	&& __message_content::usable<typename Method::success, Protocol>
+	&& std::same_as<__message_content::base_of<typename Method::success>, typename Method::success_type>;
+
+template <typename Protocol, typename Message, typename Method>
+concept has_failure = std::same_as<__message_content::base_of<Message>, typename Method::request_type>
+	&& message_content<typename Method::failure>
+	&& __message_content::usable<typename Method::failure, Protocol>
+	&& std::same_as<__message_content::base_of<typename Method::failure>, typename Method::failure_type>;
+
+} // namespace __dispatcher
 
 /**
  * \a Message read from validated \a Protocol message, with the message reader. Move-only. Refers to content held by
@@ -75,16 +93,22 @@ public:
 	/// after the call.
 	template <typename Method = method_type>
 		requires std::same_as<Method, method_type>
-			&& std::same_as<__message_content::base_of<Message>, typename Method::request_type>
-			&& message_content<typename Method::success>
-			&& __message_content::usable<typename Method::success, Protocol>
-			&& std::same_as<
-				__message_content::base_of<typename Method::success>,
-				typename Method::success_type
-			>
+			&& __dispatcher::has_success<Protocol, Message, Method>
 	[[nodiscard]] message_writer<Protocol> to_success (const typename Method::success &content) && noexcept
 	{
 		return std::move(reader_).to_response(content);
+	}
+
+	/// As to_success(const typename Method::success &), with the response written into \a target, as
+	/// message_reader::to_response(std::span<std::byte>, const Content &)
+	template <typename Method = method_type>
+		requires std::same_as<Method, method_type>
+			&& __dispatcher::has_success<Protocol, Message, Method>
+	[[nodiscard]] message_writer<Protocol> to_success (
+		std::span<std::byte> target,
+		const typename Method::success &content) && noexcept
+	{
+		return std::move(reader_).to_response(target, content);
 	}
 
 	/// Turn request into writer of its \c method_type failure response with attributes of \a content written, as
@@ -92,16 +116,22 @@ public:
 	/// after the call.
 	template <typename Method = method_type>
 		requires std::same_as<Method, method_type>
-			&& std::same_as<__message_content::base_of<Message>, typename Method::request_type>
-			&& message_content<typename Method::failure>
-			&& __message_content::usable<typename Method::failure, Protocol>
-			&& std::same_as<
-				__message_content::base_of<typename Method::failure>,
-				typename Method::failure_type
-			>
+			&& __dispatcher::has_failure<Protocol, Message, Method>
 	[[nodiscard]] message_writer<Protocol> to_failure (const typename Method::failure &content) && noexcept
 	{
 		return std::move(reader_).to_response(content);
+	}
+
+	/// As to_failure(const typename Method::failure &), with the response written into \a target, as
+	/// message_reader::to_response(std::span<std::byte>, const Content &)
+	template <typename Method = method_type>
+		requires std::same_as<Method, method_type>
+			&& __dispatcher::has_failure<Protocol, Message, Method>
+	[[nodiscard]] message_writer<Protocol> to_failure (
+		std::span<std::byte> target,
+		const typename Method::failure &content) && noexcept
+	{
+		return std::move(reader_).to_response(target, content);
 	}
 
 private:
@@ -109,7 +139,7 @@ private:
 	message_reader<Protocol> reader_;
 	const Message *content_;
 
-	received (message_reader<Protocol> reader, const Message &content) noexcept
+	received (const message_reader<Protocol> &reader, const Message &content) noexcept
 		: reader_{reader}
 		, content_{&content}
 	{
@@ -151,11 +181,20 @@ public:
 		return std::move(reader_).template to_response<message_class::failure>(content);
 	}
 
+	/// As to_failure(const typename Protocol::error &), with the response written into \a target, as
+	/// message_reader::to_response(std::span<std::byte>, const Content &)
+	[[nodiscard]] message_writer<Protocol> to_failure (
+		std::span<std::byte> target,
+		const typename Protocol::error &content) && noexcept
+	{
+		return std::move(reader_).template to_response<message_class::failure>(target, content);
+	}
+
 private:
 
 	message_reader<Protocol> reader_;
 
-	explicit unhandled_request (message_reader<Protocol> reader) noexcept
+	explicit unhandled_request (const message_reader<Protocol> &reader) noexcept
 		: reader_{reader}
 	{
 	}
@@ -278,6 +317,7 @@ public:
 
 	[[nodiscard]] Result take () noexcept(std::is_nothrow_move_constructible_v<Result>)
 	{
+		// NOLINTNEXTLINE(bugprone-unchecked-optional-access)
 		return std::move(*value_);
 	}
 
@@ -370,7 +410,8 @@ public:
 			&& (!__dispatcher::registered<Message, H...>)
 	[[nodiscard]] with<Message, F> on (F &&callable) && noexcept
 	{
-		return with<Message, F>{
+		return with<Message, F>
+		{
 			std::in_place,
 			std::move(std::get<H>(handlers_))...,
 			std::forward<F>(callable)
@@ -390,7 +431,8 @@ public:
 			&& (!__dispatcher::registered<__dispatcher::unhandled_request_tag, H...>)
 	[[nodiscard]] with<__dispatcher::unhandled_request_tag, F> on_unhandled_request (F &&callable) && noexcept
 	{
-		return with<__dispatcher::unhandled_request_tag, F>{
+		return with<__dispatcher::unhandled_request_tag, F>
+		{
 			std::in_place,
 			std::move(std::get<H>(handlers_))...,
 			std::forward<F>(callable)
@@ -411,7 +453,8 @@ public:
 			&& (!__dispatcher::registered<__dispatcher::unhandled_other_tag, H...>)
 	[[nodiscard]] with<__dispatcher::unhandled_other_tag, F> on_unhandled_other (F &&callable) && noexcept
 	{
-		return with<__dispatcher::unhandled_other_tag, F>{
+		return with<__dispatcher::unhandled_other_tag, F>
+		{
 			std::in_place,
 			std::move(std::get<H>(handlers_))...,
 			std::forward<F>(callable)

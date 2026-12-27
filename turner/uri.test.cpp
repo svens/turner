@@ -45,7 +45,8 @@ constexpr auto address_mapped_1234 = pal::net::ip::make_address_v6(
 	pal::net::ip::address_v6::bytes_type{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 1, 2, 3, 4}
 );
 constexpr auto address_all_ffff = pal::net::ip::make_address_v6(
-	pal::net::ip::address_v6::bytes_type{
+	pal::net::ip::address_v6::bytes_type
+	{
 		0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
 	}
 );
@@ -65,7 +66,13 @@ constexpr uri_view stun (
 	port_type port = port_type::stun,
 	transport t = transport::datagram) noexcept
 {
-	return {.scheme = uri_scheme::stun, .host = host, .port = port, .transport = t};
+	return
+	{
+		.scheme = uri_scheme::stun,
+		.host = host,
+		.port = port,
+		.transport = t,
+	};
 }
 
 constexpr uri_view stuns (
@@ -73,7 +80,13 @@ constexpr uri_view stuns (
 	port_type port = port_type::stuns,
 	transport t = transport::stream) noexcept
 {
-	return {.scheme = uri_scheme::stuns, .host = host, .port = port, .transport = t};
+	return
+	{
+		.scheme = uri_scheme::stuns,
+		.host = host,
+		.port = port,
+		.transport = t,
+	};
 }
 
 constexpr uri_view turn (
@@ -81,7 +94,13 @@ constexpr uri_view turn (
 	port_type port = port_type::turn,
 	transport t = transport::datagram) noexcept
 {
-	return {.scheme = uri_scheme::turn, .host = host, .port = port, .transport = t};
+	return
+	{
+		.scheme = uri_scheme::turn,
+		.host = host,
+		.port = port,
+		.transport = t,
+	};
 }
 
 constexpr uri_view turns (
@@ -89,7 +108,13 @@ constexpr uri_view turns (
 	port_type port = port_type::turns,
 	transport t = transport::stream) noexcept
 {
-	return {.scheme = uri_scheme::turns, .host = host, .port = port, .transport = t};
+	return
+	{
+		.scheme = uri_scheme::turns,
+		.host = host,
+		.port = port,
+		.transport = t,
+	};
 }
 
 constexpr auto h = reg_name("h");

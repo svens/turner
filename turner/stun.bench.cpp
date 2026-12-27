@@ -81,7 +81,8 @@ struct binding_request_fingerprint
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer) noexcept
 	{
 		return turner::message_writer<stun>{buffer, stun_id, stun::binding::request{}}
-			.finish(stun::fingerprint);
+			.finish(stun::fingerprint)
+		;
 	}
 
 	[[nodiscard]] static message_result respond (turner::message_reader<stun> request) noexcept
@@ -106,7 +107,8 @@ struct authenticated_binding_request
 	{
 		return turner::message_writer<stun>{buffer, stun_id, stun::binding::request{}}
 			.write(stun::credentials{.username = "user"})
-			.finish(key());
+			.finish(key())
+		;
 	}
 
 	[[nodiscard]] static message_result respond (turner::message_reader<stun> request)
@@ -118,7 +120,7 @@ struct authenticated_binding_request
 template <const turner::transport_address &Mapped>
 struct binding_success
 {
-	static constexpr auto attributes = turner::attributes<stun::xor_mapped_address>;
+	static constexpr auto attributes = turner::attributes<stun::xor_mapped_address, stun::mapped_address>;
 	using contents = turner_bench::contents<stun::binding::success>;
 
 	static stun::integrity_key &key ()
@@ -129,13 +131,14 @@ struct binding_success
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer)
 	{
-		return turner::message_writer<stun>{
+		return turner::message_writer<stun>
+		{
 			buffer,
 			stun_id,
 			stun::binding::success{.xor_mapped_address = Mapped}
 		}
-			.write(stun::software, "test vector")
-			.finish(key(), stun::fingerprint);
+		.write(stun::software, "test vector")
+		.finish(key(), stun::fingerprint);
 	}
 };
 
@@ -151,13 +154,14 @@ struct binding_failure
 
 	[[nodiscard]] static message_result write (std::span<std::byte> buffer) noexcept
 	{
-		return turner::message_writer<stun>{
+		return turner::message_writer<stun>
+		{
 			buffer,
 			stun_id,
 			stun::binding::failure{.error_code = turner::protocol_errc::unknown_attribute}
 		}
-			.write(stun::error_details{.unknown_attributes = turner::attribute_type_list{{0x0024, 0x0025}}})
-			.finish();
+		.write(stun::error_details{.unknown_attributes = turner::attribute_type_list{{0x0024, 0x0025}}})
+		.finish();
 	}
 };
 

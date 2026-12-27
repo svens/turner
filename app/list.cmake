@@ -1,3 +1,2 @@
-list(APPEND turner_app_server_sources
-	app/server/main.cpp
-)
+include(app/server/list.cmake)
+include(app/server_test/list.cmake)

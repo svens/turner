@@ -310,9 +310,6 @@ struct turn::allocate: method<turn, 0x003, allocate>
 		/// REQUESTED-TRANSPORT
 		required<turn::requested_transport> requested_transport;
 
-		/// DONT-FRAGMENT
-		flag<turn::dont_fragment> dont_fragment{};
-
 		/// LIFETIME
 		optional<turn::lifetime> lifetime{};
 
@@ -392,9 +389,6 @@ struct turn::send_indication: method<turn, 0x006, send_indication>
 
 		/// DATA
 		required<turn::data> data;
-
-		/// DONT-FRAGMENT
-		flag<turn::dont_fragment> dont_fragment{};
 	};
 };
 

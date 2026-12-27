@@ -11,11 +11,8 @@ build all: action
 build bench: action
   name = bench
 
-build coverage-html: action
-  name = coverage-html
-
-build coverage-lcov: action
-  name = coverage-lcov
+build coverage: action
+  name = coverage
 
 build fuzz-check: action
   name = fuzz-check
@@ -52,19 +49,24 @@ rule fuzz-action
   description = $out
   pool = console
 
-build fuzz/turner/msturn: fuzz-action
+build always: phony
+
+build fuzz/turner/msturn: fuzz-action | always
   fuzz_source = turner/msturn.fuzz.cpp
 
-build fuzz/turner/session: fuzz-action
+build fuzz/turner/session: fuzz-action | always
   fuzz_source = turner/session.fuzz.cpp
 
-build fuzz/turner/stun: fuzz-action
+build fuzz/turner/stun: fuzz-action | always
   fuzz_source = turner/stun.fuzz.cpp
 
-build fuzz/turner/turn: fuzz-action
+build fuzz/turner/turn: fuzz-action | always
   fuzz_source = turner/turn.fuzz.cpp
 
-build fuzz/turner/uri: fuzz-action
+build fuzz/turner/uri: fuzz-action | always
   fuzz_source = turner/uri.fuzz.cpp
+
+build fuzz/turner/simple_client/simple_client: fuzz-action | always
+  fuzz_source = turner/simple_client/simple_client.fuzz.cpp
 
 default all

@@ -151,7 +151,8 @@ TEMPLATE_TEST_CASE("integrity_key", "", stun, msturn)
 	SECTION("fields as text")
 	{
 		const std::string username{integrity::username};
-		auto from_string = Protocol::sha1_key({
+		auto from_string = Protocol::sha1_key(
+		{
 			.username = username,
 			.realm = integrity::realm,
 			.nonce = integrity::nonce,
@@ -160,7 +161,8 @@ TEMPLATE_TEST_CASE("integrity_key", "", stun, msturn)
 		REQUIRE(from_string);
 		check_sha1(*from_string);
 
-		auto from_literal = Protocol::sha1_key({
+		auto from_literal = Protocol::sha1_key(
+		{
 			.username = "user",
 			.realm = "realm",
 			.nonce = "nonce",
@@ -228,7 +230,8 @@ TEST_CASE("integrity_key/protocol specific")
 
 	SECTION("stun: rfc5769 long term credentials")
 	{
-		auto key = turner::stun::sha1_key({
+		auto key = turner::stun::sha1_key(
+		{
 			.username = "\xe3\x83\x9e\xe3\x83\x88\xe3\x83\xaa\xe3\x83\x83\xe3\x82\xaf\xe3\x82\xb9",
 			.realm = "example.org",
 			.nonce = "",
@@ -240,7 +243,8 @@ TEST_CASE("integrity_key/protocol specific")
 
 	SECTION("stun: empty realm")
 	{
-		auto key = turner::stun::sha1_key({
+		auto key = turner::stun::sha1_key(
+		{
 			.username = integrity::username,
 			.realm = "",
 			.nonce = "",
@@ -306,7 +310,8 @@ TEST_CASE("integrity_key/protocol specific")
 	SECTION("msturn: sha256_key with nonce longer than hmac block")
 	{
 		const std::string nonce(65, 'n');
-		auto key = turner::msturn::sha256_key({
+		auto key = turner::msturn::sha256_key(
+		{
 			.username = integrity::username,
 			.realm = integrity::realm,
 			.nonce = nonce,
@@ -320,7 +325,8 @@ TEST_CASE("integrity_key/protocol specific")
 	{
 		std::vector<std::byte> buffer;
 		const auto request = parse_as<turner::msturn>(integrity::msturn_sha256, buffer);
-		auto key = turner::msturn::sha256_key({
+		auto key = turner::msturn::sha256_key(
+		{
 			.username = integrity::username,
 			.realm = integrity::realm,
 			.nonce = "other",

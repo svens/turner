@@ -770,7 +770,8 @@ void check_dispatch (const turner::message_reader<Protocol> &reader, std::span<c
 			state.error = error;
 			require(other.type() == state.type);
 		})
-		.dispatch(parsed);
+		.dispatch(parsed)
+	;
 
 	require(state.called == expected);
 	require(expected == dispatched::message || state.error == expected_error);

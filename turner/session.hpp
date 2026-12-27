@@ -6,20 +6,21 @@
  */
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
 namespace turner
 {
 
 /// Kind of transport data is received from
-enum class transport
+enum class transport: uint8_t
 {
 	datagram, ///< Each receive holds one whole unit: UDP
 	stream, ///< Byte stream: TCP, TLS over TCP
 };
 
 /// Protocol that first bytes of session belong to, as returned by sniff()
-enum class session_protocol
+enum class session_protocol: uint8_t
 {
 	need_more, ///< More bytes are needed to tell
 	stun, ///< STUN or TURN: for TURN server, continue with turn::peek() and turn::parse()
@@ -28,7 +29,7 @@ enum class session_protocol
 };
 
 /// What next received bytes of session start with, as returned by \c peek() of its protocol
-enum class session_content
+enum class session_content: uint8_t
 {
 	need_more, ///< More bytes are needed to tell
 	message, ///< Protocol message: try \c parse()
