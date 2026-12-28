@@ -30,6 +30,7 @@ using turner::server::client_channel_id;
 using turner::server::close;
 using turner::server_test::append_unknown_attributes;
 using turner::server_test::check_ignored;
+using turner::server_test::check_observed;
 using turner::server_test::client;
 using turner::server_test::consumed;
 using turner::server_test::from_wire;
@@ -37,6 +38,7 @@ using turner::server_test::host;
 using turner::server_test::need_more;
 using turner::server_test::network;
 using turner::server_test::opened;
+using turner::server_test::session_channel;
 using turner::server_test::tcp_v4;
 using turner::server_test::tcp_v6;
 using turner::server_test::to_wire;
@@ -49,6 +51,8 @@ template <typename Transport>
 struct stun_over: turner_test::simple_client::stun_binding
 {
 	using transport = Transport;
+	static constexpr auto observed_request = "[stun::binding request]{txn=0102030405060708090a0b0c}";
+	static constexpr auto observed_420 = "[stun::binding failure]{txn=0102030405060708090a0b0c;0x0009=420}";
 };
 
 constexpr std::uint16_t unknown_method_request = 0x0002;
@@ -111,9 +115,11 @@ TEMPLATE_TEST_CASE("message boundaries", "", __turner_server_test_messages)
 				REQUIRE(host.service_stream_data_results.size() == 1);
 				CHECK(need_more(host.service_stream_data_results[0]) == request.size());
 				CHECK_FALSE(client.closed());
+				CHECK(host.observations.empty());
 
 				AND_WHEN("the client sends the rest")
 				{
+					const auto channel = opened(host, 0);
 					host.clear_recordings();
 					client.send_bytes(std::span{request}.subspan(head.size()));
 					host.run();
@@ -123,6 +129,11 @@ TEMPLATE_TEST_CASE("message boundaries", "", __turner_server_test_messages)
 						REQUIRE(host.service_stream_data_results.size() == 1);
 						CHECK(consumed(host.service_stream_data_results[0]) == request.size());
 						check_answered<TestType>(client.receive_bytes());
+						check_observed(host, channel,
+						{
+							TestType::observed_request,
+							TestType::observed_420,
+						});
 					}
 				}
 			}
@@ -153,6 +164,14 @@ TEMPLATE_TEST_CASE("message boundaries", "", __turner_server_test_messages)
 				const auto responses = std::span{received};
 				check_answered<TestType>(responses.first(responses.size() / 2));
 				check_answered<TestType>(responses.subspan(responses.size() / 2));
+
+				check_observed(host, opened(host, 0),
+				{
+					TestType::observed_request,
+					TestType::observed_420,
+					TestType::observed_request,
+					TestType::observed_420,
+				});
 			}
 		}
 
@@ -171,6 +190,11 @@ TEMPLATE_TEST_CASE("message boundaries", "", __turner_server_test_messages)
 				CHECK(std::holds_alternative<close>(host.service_stream_data_results[1].action));
 				CHECK(host.client_channels[opened(host, 0).index()] == client_channel_id{});
 				CHECK(client.closed());
+				check_observed(host, opened(host, 0),
+				{
+					TestType::observed_request,
+					TestType::observed_420,
+				});
 			}
 		}
 	}
@@ -211,7 +235,11 @@ TEMPLATE_TEST_CASE("message not accepted", "", __turner_server_test_messages)
 			CHECK(response_error<TestType>(received) == turner::protocol_errc::unknown_attribute);
 			auto message = from_wire<protocol, transport>(received);
 			CHECK(turner_test::parse<protocol>(message).read(protocol::unknown_attributes)
-				== turner::attribute_type_list{unknown_attributes});
+				==
+				turner::attribute_type_list{unknown_attributes}
+			);
+			const auto channel = session_channel<transport>(host);
+			check_observed(host, channel, {TestType::observed_request, TestType::observed_420});
 		}
 	}
 

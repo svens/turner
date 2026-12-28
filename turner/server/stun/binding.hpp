@@ -5,25 +5,20 @@
  * STUN Binding
  */
 
+#include <turner/server/dispatch.hpp>
 #include <turner/server/event.hpp>
 #include <turner/server/input_context.hpp>
 #include <turner/dispatcher.hpp>
 #include <turner/stun.hpp>
 #include <turner/turn.hpp>
 #include <turner/value.hpp>
-#include <cstddef>
-#include <span>
 #include <utility>
 
 namespace turner::server
 {
 
-/// Turn \a request from \a remote into its response, written into \a response
-[[nodiscard]] reply make_binding_response (
-	received<turn, stun::binding::request> &&request,
-	const transport_address &remote,
-	std::span<std::byte> response
-) noexcept;
+/// Return content of response to Binding request from \a remote
+[[nodiscard]] stun::binding::success make_binding_success (const transport_address &remote) noexcept;
 
 /// Handle Binding \a request
 template <typename Host, typename StaticConfig>
@@ -31,7 +26,8 @@ template <typename Host, typename StaticConfig>
 	const input_context<Host, StaticConfig> &context,
 	received<turn, stun::binding::request> &&request) noexcept
 {
-	return make_binding_response(std::move(request), context.remote, context.response);
+	const auto written = respond(context, std::move(request), make_binding_success(context.remote)).finish();
+	return {.data = *written};
 }
 
 /// Handle Binding indication, a keepalive: nothing to answer

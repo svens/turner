@@ -9,6 +9,7 @@
 #include <turner/value.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <format>
 
 namespace
 {
@@ -16,9 +17,11 @@ namespace
 using turner::stun;
 using turner::server_test::append_unknown_attributes;
 using turner::server_test::check_ignored;
+using turner::server_test::check_observed;
 using turner::server_test::client;
 using turner::server_test::host;
 using turner::server_test::network;
+using turner::server_test::session_channel;
 using turner::server_test::tcp_v4;
 using turner::server_test::tcp_v6;
 using turner::server_test::udp_v4;
@@ -44,6 +47,15 @@ TEMPLATE_TEST_CASE("STUN Binding", "", __turner_server_test_transports)
 			const auto response = simple_client<stun>{}.expect<stun::binding::success>(stun_id, received);
 			REQUIRE(response);
 			CHECK(response->xor_mapped_address == turner::transport_address{client.endpoint()});
+
+			check_observed(host, session_channel<TestType>(host),
+			{
+				"[stun::binding request]{txn=0102030405060708090a0b0c}",
+				std::format(
+					"[stun::binding success]{{txn=0102030405060708090a0b0c;0x0020={}}}",
+					client.endpoint()
+				),
+			});
 		}
 	}
 

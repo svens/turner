@@ -101,6 +101,7 @@ auto stun_handler<Host, StaticConfig>::on_stream_data (
 			.now = now,
 			.remote = server_.client_channels[input.channel].remote,
 			.response = input.response,
+			.channel = input.channel,
 		};
 		return
 		{
