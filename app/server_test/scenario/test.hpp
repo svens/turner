@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <tuple>
 #include <variant>
 #include <vector>
@@ -96,9 +97,37 @@ inline server::client_channel_id opened (const host &host, std::size_t index)
 }
 
 template <typename Transport>
+server::client_channel_id session_channel (const host &host)
+{
+	if constexpr (Transport::kind == turner::transport::stream)
+	{
+		return opened(host, 0);
+	}
+	else
+	{
+		return {};
+	}
+}
+
+inline void check_observed (
+	const host &host,
+	server::client_channel_id channel,
+	const std::vector<std::string> &expected)
+{
+	std::vector<std::string> observed;
+	for (const auto &observation: host.observations)
+	{
+		CHECK(observation.channel == channel);
+		observed.push_back(observation.text);
+	}
+	CHECK(observed == expected);
+}
+
+template <typename Transport>
 void check_ignored (const host &host, client<Transport> &client)
 {
 	CHECK(client.receive_bytes().empty());
+	CHECK(host.observations.empty());
 	if constexpr (Transport::kind == turner::transport::stream)
 	{
 		REQUIRE(host.service_stream_data_results.size() == 1);

@@ -42,6 +42,7 @@ void host::clear_recordings () noexcept
 	service_stream_opened_results.clear();
 	service_stream_data_results.clear();
 	service_stream_closed_inputs.clear();
+	observations.clear();
 	action_bytes_.clear();
 }
 

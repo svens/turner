@@ -2,11 +2,15 @@
 
 /**
  * \file turner/server/dispatch.hpp
- * Callables protocol handlers register with message_dispatcher
+ * Callables protocol handlers register with message_dispatcher, and responses of their methods
  */
 
 #include <turner/server/event.hpp>
+#include <turner/server/observe.hpp>
+#include <turner/dispatcher.hpp>
+#include <turner/method.hpp>
 #include <turner/protocol_error.hpp>
+#include <turner/writer.hpp>
 #include <concepts>
 #include <system_error>
 #include <type_traits>
@@ -15,11 +19,33 @@
 namespace turner::server
 {
 
-/// Return callable that checks its message for unknown comprehension-required attributes, then passes it to
-/// \a Method with \a context and returns the result as action of \a Event. Attributes are known if they are fields of
-/// the registered message content or of \a Extras. Message with unknown ones does not reach \a Method: a request is
-/// answered with error 420 listing them, written into the response buffer of \a context, and anything else is
-/// ignored. The callable refers to \a context.
+/// Return writer of response \a content to \a message, observed by the host. \a message is invalid after the call.
+template <typename Context, typename Protocol, typename Message, typename Content>
+	requires std::same_as<Content, typename received<Protocol, Message>::method_type::success>
+		|| std::same_as<Content, typename received<Protocol, Message>::method_type::failure>
+[[nodiscard]] message_writer<Protocol> respond (
+	const Context &context,
+	received<Protocol, Message> &&message,
+	const Content &content) noexcept
+{
+	context.server.host.observe(response<Content>
+	{
+		.message = content,
+		.transaction_id = message.reader().transaction_id(),
+		.channel = context.channel,
+	});
+	if constexpr (std::same_as<Content, typename received<Protocol, Message>::method_type::success>)
+	{
+		return std::move(message).to_success(context.response, content);
+	}
+	else
+	{
+		return std::move(message).to_failure(context.response, content);
+	}
+}
+
+/// Return callable that handles message of \a Event with \a Method. \a Extras are contents whose attributes the message
+/// may have in addition to its own. The callable refers to \a context.
 template <typename Event, auto Method, typename... Extras, typename Context>
 auto handle_with (const Context &context) noexcept
 {
@@ -28,15 +54,26 @@ auto handle_with (const Context &context) noexcept
 		using received_type = std::remove_cvref_t<decltype(message)>;
 		using message_type = typename received_type::message_type;
 		using protocol_type = typename received_type::protocol_type;
+		constexpr bool is_request = __message_content::request_content<message_type>;
+
+		if constexpr (is_request)
+		{
+			context.server.host.observe(request<message_type>
+			{
+				.message = *message,
+				.transaction_id = message.reader().transaction_id(),
+				.channel = context.channel,
+			});
+		}
 
 		const auto unknown = message.reader().template unknown<message_type, Extras...>();
 		if (unknown)
 		{
-			using request_type = typename received_type::method_type::request_type;
-			if constexpr (std::derived_from<message_type, request_type>)
+			if constexpr (is_request)
 			{
-				const auto written = std::forward<decltype(message)>(message)
-					.to_failure(context.response, {.error_code = protocol_errc::unknown_attribute})
+				using failure_type = typename received_type::method_type::failure;
+				const failure_type failure{.error_code = protocol_errc::unknown_attribute};
+				const auto written = respond(context, std::forward<decltype(message)>(message), failure)
 					.write(protocol_type::unknown_attributes, unknown)
 					.finish()
 				;

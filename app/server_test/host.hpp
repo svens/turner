@@ -13,6 +13,7 @@
 #include <turner/server/id.hpp>
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <vector>
 
 namespace turner::server_test
@@ -41,6 +42,23 @@ public:
 	/// Clear every recording
 	void clear_recordings () noexcept;
 
+	/// Record \a event
+	void observe (const auto &event) noexcept
+	{
+		try
+		{
+			observations.push_back(
+			{
+				.channel = event.channel,
+				.text = to_text(event.message, event.transaction_id),
+			});
+		}
+		catch (...)
+		{
+			std::abort();
+		}
+	}
+
 	/// Live client channels, indexed by id index; a default id marks a free slot
 	std::array<server::client_channel_id, static_config::max_client_channels> client_channels{};
 
@@ -55,6 +73,9 @@ public:
 
 	/// Client channels of service stream closed inputs, oldest first
 	std::vector<server::client_channel_id> service_stream_closed_inputs{};
+
+	/// Recorded observations of every input, oldest first
+	std::vector<observation> observations{};
 
 private:
 

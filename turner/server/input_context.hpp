@@ -5,6 +5,7 @@
  * State of the input being handled
  */
 
+#include <turner/server/id.hpp>
 #include <turner/server/server_context.hpp>
 #include <turner/value.hpp>
 #include <cstddef>
@@ -31,6 +32,9 @@ struct input_context
 
 	/// Buffer a response is written to; it may be the one holding the message
 	std::span<std::byte> response;
+
+	/// Client channel of the input's session, or default id if it has none
+	client_channel_id channel{};
 };
 
 } // namespace turner::server
