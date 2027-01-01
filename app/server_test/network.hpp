@@ -15,7 +15,7 @@
 #include <variant>
 #include <vector>
 
-namespace turner::server_test
+namespace turner::app_server_test
 {
 
 /// Datagrams and connections in flight, stamped with one network-wide sequence. It references no one: remote sides
@@ -142,4 +142,4 @@ private:
 	pal::net::ip::port_type next_remote_port_{50000};
 };
 
-} // namespace turner::server_test
+} // namespace turner::app_server_test

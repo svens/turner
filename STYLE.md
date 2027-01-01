@@ -80,9 +80,14 @@ Rules covering cases the baseline does not.
    and free pure helpers are left unmarked.
 2. Mark non-throwing functions `noexcept`.
 3. Prefer designated initializers for aggregates (`{.ptr = out, .ec = {}}`).
-4. Confine anonymous-namespace helpers to the `.cpp`; wrap tool suppressions in matching markers
-   (`// NOLINTBEGIN`/`END`, `// LCOV_EXCL_START`/`STOP`).
-5. Preserve the row structure of hand-laid data tables; do not repack them.
+4. Confine anonymous-namespace helpers to the `.cpp`.
+5. Wrap tool suppressions in matching markers:
+   1. Tidy: `// NOLINTBEGIN`/`END`.
+   2. Coverage, lines and their branches: `// LCOV_EXCL_START`/`STOP`.
+   3. Coverage, branches only: `// LCOV_EXCL_BR_START`/`STOP`.
+   4. Coverage, single line: `// LCOV_EXCL_LINE` or `// LCOV_EXCL_BR_LINE` at its end if it fits within the column
+      limit.
+6. Preserve the row structure of hand-laid data tables; do not repack them.
 
 ## 3. Documentation
 

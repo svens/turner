@@ -9,7 +9,7 @@
 #include <string_view>
 #include <utility>
 
-namespace turner::server_test
+namespace turner::app_server_test
 {
 
 /// Report broken invariant \a what. Each executable linking the fakes defines it; it does not return.
@@ -22,4 +22,4 @@ template <typename... Args>
 	violation_handler(std::format(format, std::forward<Args>(args)...));
 }
 
-} // namespace turner::server_test
+} // namespace turner::app_server_test

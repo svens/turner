@@ -3,7 +3,7 @@
 #include <catch2/internal/catch_test_failure_exception.hpp>
 #include <string_view>
 
-namespace turner::server_test
+namespace turner::app_server_test
 {
 
 void violation_handler (std::string_view what)
@@ -12,4 +12,4 @@ void violation_handler (std::string_view what)
 	Catch::throw_test_failure_exception();
 }
 
-} // namespace turner::server_test
+} // namespace turner::app_server_test

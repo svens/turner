@@ -169,7 +169,7 @@ struct seconds
 	{
 		{"00000000", 0s},
 		{"00000258", 600s},
-		{"ffffffff", std::chrono::seconds{0xffff'ffff}},
+		{"ffffffff", 0xffff'ffffs},
 	};
 };
 
@@ -648,9 +648,9 @@ TEST_CASE("value")
 	{
 		CHECK(written<turner::seconds_value>(-1s) == with_guard("00000000"));
 		CHECK(written<turner::seconds_value>(std::chrono::seconds::min()) == with_guard("00000000"));
-		CHECK(written<turner::seconds_value>(std::chrono::seconds{0x1'0000'0000}) == with_guard("ffffffff"));
+		CHECK(written<turner::seconds_value>(0x1'0000'0000s) == with_guard("ffffffff"));
 		CHECK(written<turner::seconds_value>(std::chrono::seconds::max()) == with_guard("ffffffff"));
-		CHECK(written<turner::seconds_value>(std::chrono::hours{1}) == with_guard("00000e10"));
+		CHECK(written<turner::seconds_value>(1h) == with_guard("00000e10"));
 	}
 
 	SECTION("string: read refers to input")

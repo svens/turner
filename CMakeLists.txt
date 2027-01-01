@@ -55,8 +55,14 @@ endif()
 if(TURNER_APPS)
 	include(app/list.cmake)
 
+	add_library(turner_app_common STATIC ${turner_app_common_sources})
+	target_link_libraries(turner_app_common PUBLIC turner::turner PRIVATE turner_cxx_warnings)
+
+	list(APPEND turner_test_sources ${turner_app_common_test_sources})
+	list(APPEND turner_test_libraries turner_app_common)
+
 	add_executable(turner-server ${turner_app_server_sources})
-	target_link_libraries(turner-server PRIVATE turner_cxx_warnings turner::server)
+	target_link_libraries(turner-server PRIVATE turner_cxx_warnings turner_app_common turner::server)
 endif()
 
 if(PROJECT_IS_TOP_LEVEL)
@@ -72,19 +78,33 @@ if(PROJECT_IS_TOP_LEVEL)
 	)
 
 	if(TURNER_APPS)
-		add_library(turner_server_test_fakes STATIC ${turner_app_server_test_fakes_sources})
-		target_link_libraries(turner_server_test_fakes PUBLIC turner::server PRIVATE turner_cxx_warnings)
+		add_library(turner_app_server_test_fakes STATIC ${turner_app_server_test_fakes_sources})
+		target_link_libraries(turner_app_server_test_fakes PUBLIC turner::server PRIVATE turner_cxx_warnings)
 
 		add_executable(turner-server_test ${turner_app_server_test_sources})
 		target_link_libraries(turner-server_test PRIVATE
 			turner_cxx_test
-			turner_server_test_fakes
+			turner_app_server_test_fakes
 			turner::simple_client
 			$<LINK_LIBRARY:WHOLE_ARCHIVE,turner::server>
 		)
 		add_test(NAME turner-server_test COMMAND turner-server_test --skip-benchmarks)
 		set_tests_properties(turner-server_test PROPERTIES
 			ENVIRONMENT LLVM_PROFILE_FILE=${CMAKE_CURRENT_BINARY_DIR}/coverage/turner-server_test.profraw
+		)
+
+		add_executable(turner-server_e2e ${turner_app_server_e2e_sources})
+		target_link_libraries(turner-server_e2e PRIVATE turner_cxx_warnings turner_app_common turner::simple_client)
+		target_compile_definitions(turner-server_e2e PRIVATE
+			__turner_server_path="$<TARGET_FILE:turner-server>"
+		)
+		target_compile_options(turner-server_e2e PRIVATE
+			$<$<CXX_COMPILER_ID:Clang,AppleClang>:-fno-profile-instr-generate -fno-coverage-mapping>
+		)
+		add_dependencies(turner-server_e2e turner-server)
+		add_test(NAME turner-server_e2e COMMAND turner-server_e2e --trace)
+		set_tests_properties(turner-server_e2e PROPERTIES
+			ENVIRONMENT LLVM_PROFILE_FILE=${CMAKE_CURRENT_BINARY_DIR}/coverage/turner-server_e2e-%p.profraw
 		)
 	endif()
 

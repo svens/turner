@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace turner::server_test
+namespace turner::app_server_test
 {
 
 /// Recorded results of input \a Event, oldest first
@@ -118,4 +118,4 @@ std::string to_text (const Message &message, std::span<const std::byte> transact
 	return text;
 }
 
-} // namespace turner::server_test
+} // namespace turner::app_server_test

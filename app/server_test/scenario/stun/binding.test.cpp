@@ -15,22 +15,22 @@ namespace
 {
 
 using turner::stun;
-using turner::server_test::append_unknown_attributes;
-using turner::server_test::check_ignored;
-using turner::server_test::check_observed;
-using turner::server_test::client;
-using turner::server_test::host;
-using turner::server_test::network;
-using turner::server_test::session_channel;
-using turner::server_test::tcp_v4;
-using turner::server_test::tcp_v6;
-using turner::server_test::udp_v4;
-using turner::server_test::udp_v6;
+using turner::app_server_test::append_unknown_attributes;
+using turner::app_server_test::check_ignored;
+using turner::app_server_test::check_observed;
+using turner::app_server_test::client;
+using turner::app_server_test::host;
+using turner::app_server_test::network;
+using turner::app_server_test::session_channel;
+using turner::app_server_test::tcp_v4;
+using turner::app_server_test::tcp_v6;
+using turner::app_server_test::udp_v4;
+using turner::app_server_test::udp_v6;
 using turner::simple_client::simple_client;
 using turner_test::make_message;
 using turner_test::stun_id;
 
-TEMPLATE_TEST_CASE("STUN Binding", "", __turner_server_test_transports)
+TEMPLATE_TEST_CASE("STUN Binding", "", __turner_app_server_test_transports)
 {
 	network network;
 	host host{network};

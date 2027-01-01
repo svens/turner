@@ -58,12 +58,13 @@ FILENAME != "-" {
 	}
 	path = substr(file, length(root) + 2)
 	in_excluded = 0
+	in_branch_excluded = 0
 	files++
 	next
 }
 
 /^ *\|  Branch \([0-9]+:[0-9]+\): \[.*\]$/ {
-	if (reported || /Folded/)
+	if (skip_branches || /Folded/)
 	{
 		next
 	}
@@ -95,8 +96,13 @@ FILENAME != "-" {
 	{
 		in_excluded = 1
 	}
-	is_uncovered = !in_excluded && ((file ":" line) in uncovered)
-	reported = in_excluded || is_uncovered
+	if (index($0, "LCOV_EXCL_BR_START"))
+	{
+		in_branch_excluded = 1
+	}
+	is_excluded = in_excluded || index($0, "LCOV_EXCL_LINE")
+	is_uncovered = !is_excluded && ((file ":" line) in uncovered)
+	skip_branches = is_excluded || is_uncovered || in_branch_excluded || index($0, "LCOV_EXCL_BR_LINE")
 	if (!is_uncovered)
 	{
 		flush_range()
@@ -109,6 +115,10 @@ FILENAME != "-" {
 	if (index($0, "LCOV_EXCL_STOP"))
 	{
 		in_excluded = 0
+	}
+	if (index($0, "LCOV_EXCL_BR_STOP"))
+	{
+		in_branch_excluded = 0
 	}
 }
 

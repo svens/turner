@@ -21,30 +21,30 @@
 #include <variant>
 #include <vector>
 
-#define __turner_server_test_messages stun_over<udp_v4>, stun_over<udp_v6>, stun_over<tcp_v4>, stun_over<tcp_v6>
+#define __turner_app_server_test_messages stun_over<udp_v4>, stun_over<udp_v6>, stun_over<tcp_v4>, stun_over<tcp_v6>
 
 namespace
 {
 
+using turner::app_server_test::append_unknown_attributes;
+using turner::app_server_test::check_ignored;
+using turner::app_server_test::check_observed;
+using turner::app_server_test::client;
+using turner::app_server_test::consumed;
+using turner::app_server_test::from_wire;
+using turner::app_server_test::host;
+using turner::app_server_test::need_more;
+using turner::app_server_test::network;
+using turner::app_server_test::opened;
+using turner::app_server_test::session_channel;
+using turner::app_server_test::tcp_v4;
+using turner::app_server_test::tcp_v6;
+using turner::app_server_test::to_wire;
+using turner::app_server_test::udp_v4;
+using turner::app_server_test::udp_v6;
+using turner::app_server_test::unknown_attributes;
 using turner::server::client_channel_id;
 using turner::server::close;
-using turner::server_test::append_unknown_attributes;
-using turner::server_test::check_ignored;
-using turner::server_test::check_observed;
-using turner::server_test::client;
-using turner::server_test::consumed;
-using turner::server_test::from_wire;
-using turner::server_test::host;
-using turner::server_test::need_more;
-using turner::server_test::network;
-using turner::server_test::opened;
-using turner::server_test::session_channel;
-using turner::server_test::tcp_v4;
-using turner::server_test::tcp_v6;
-using turner::server_test::to_wire;
-using turner::server_test::udp_v4;
-using turner::server_test::udp_v6;
-using turner::server_test::unknown_attributes;
 using turner::simple_client::simple_client;
 
 template <typename Transport>
@@ -91,7 +91,7 @@ void check_answered (std::span<const std::byte> received)
 	CHECK((!error || error.category() == turner::protocol_error_category()));
 }
 
-TEMPLATE_TEST_CASE("message boundaries", "", __turner_server_test_messages)
+TEMPLATE_TEST_CASE("message boundaries", "", __turner_app_server_test_messages)
 {
 	using protocol = typename TestType::protocol_type;
 	using transport = typename TestType::transport;
@@ -215,7 +215,7 @@ TEMPLATE_TEST_CASE("message boundaries", "", __turner_server_test_messages)
 	}
 }
 
-TEMPLATE_TEST_CASE("message not accepted", "", __turner_server_test_messages)
+TEMPLATE_TEST_CASE("message not accepted", "", __turner_app_server_test_messages)
 {
 	using protocol = typename TestType::protocol_type;
 	using transport = typename TestType::transport;

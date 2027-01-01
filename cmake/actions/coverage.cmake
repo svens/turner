@@ -1,4 +1,4 @@
-## Build, test, list lines and branches missed by unit and functional tests
+## Build, test, list lines and branches missed by unit, functional and e2e tests
 get_filename_component(project_root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 
 find_program(llvm_profdata llvm-profdata REQUIRED)
@@ -26,18 +26,22 @@ if(result)
 endif()
 
 function(coverage_report name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "TEST;SCOPE" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "TEST;BINARY" "SCOPE;SOURCES")
+    if(NOT arg_BINARY)
+        set(arg_BINARY ${arg_TEST})
+    endif()
 
+    file(GLOB profiles "${coverage_dir}/${arg_TEST}*.profraw")
     set(output "${coverage_dir}/${name}")
     set(data
-        "${build_dir}/${arg_TEST}"
+        "${build_dir}/${arg_BINARY}"
         "-instr-profile=${output}.profdata"
         "-ignore-filename-regex=.*(test|bench)\\.(cpp|hpp)$"
-        "${arg_SCOPE}"
+        ${arg_SCOPE}
     )
 
     execute_process(
-        COMMAND ${llvm_profdata} merge -sparse "${coverage_dir}/${arg_TEST}.profraw" -o "${output}.profdata"
+        COMMAND ${llvm_profdata} merge -sparse ${profiles} -o "${output}.profdata"
         COMMAND_ERROR_IS_FATAL ANY
     )
     execute_process(
@@ -86,6 +90,8 @@ function(coverage_report name)
     set(unseen ${arg_SOURCES})
     list(REMOVE_ITEM unseen ${seen})
     list(FILTER unseen EXCLUDE REGEX "\\.cpp$")
+    list(JOIN arg_SCOPE "|" scope)
+    list(FILTER unseen INCLUDE REGEX "^(${scope})")
     if(unseen)
         list(JOIN unseen " " unseen)
         string(APPEND misses "no coverage data: ${unseen}\n")
@@ -99,14 +105,21 @@ function(coverage_report name)
 endfunction()
 
 include("${project_root}/turner/list.cmake")
+include("${project_root}/app/list.cmake")
 
 coverage_report(unit
     TEST turner-test
-    SCOPE turner/
-    SOURCES ${turner_sources} ${turner_simple_client_sources}
+    SCOPE turner/ app/common/
+    SOURCES ${turner_sources} ${turner_simple_client_sources} ${turner_app_common_sources}
 )
 coverage_report(functional
     TEST turner-server_test
     SCOPE turner/server/
     SOURCES ${turner_server_sources}
+)
+coverage_report(e2e
+    TEST turner-server_e2e
+    BINARY turner-server
+    SCOPE app/server/
+    SOURCES ${turner_app_server_sources}
 )

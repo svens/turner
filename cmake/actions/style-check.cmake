@@ -42,7 +42,10 @@ foreach(source IN LISTS
     turner_simple_client_sources
     turner_simple_client_test_sources
     turner_fuzz_sources
+    turner_app_common_sources
+    turner_app_common_test_sources
     turner_app_server_sources
+    turner_app_server_e2e_sources
     turner_app_server_test_fakes_sources
     turner_app_server_test_sources
 )

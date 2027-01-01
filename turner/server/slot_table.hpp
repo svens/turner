@@ -71,9 +71,7 @@ private:
 	static constexpr uint16_t next_generation (uint16_t generation) noexcept
 	{
 		++generation;
-		// LCOV_EXCL_START
-		return generation == 0 ? 1 : generation;
-		// LCOV_EXCL_STOP
+		return generation == 0 ? 1 : generation; // LCOV_EXCL_BR_LINE
 	}
 
 	struct slot

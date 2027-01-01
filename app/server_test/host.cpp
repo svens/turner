@@ -9,7 +9,7 @@
 #include <variant>
 #include <vector>
 
-namespace turner::server_test
+namespace turner::app_server_test
 {
 
 namespace
@@ -225,4 +225,4 @@ server::client_channel_id &host::channel_of (std::size_t index)
 	return connection_channels_[index];
 }
 
-} // namespace turner::server_test
+} // namespace turner::app_server_test

@@ -12,14 +12,14 @@
 namespace
 {
 
-using turner::server_test::check_ignored;
-using turner::server_test::client;
-using turner::server_test::host;
-using turner::server_test::network;
-using turner::server_test::udp_v4;
-using turner::server_test::udp_v6;
+using turner::app_server_test::check_ignored;
+using turner::app_server_test::client;
+using turner::app_server_test::host;
+using turner::app_server_test::network;
+using turner::app_server_test::udp_v4;
+using turner::app_server_test::udp_v6;
 
-TEMPLATE_TEST_CASE("datagram of unknown protocol", "", __turner_server_test_datagram_transports)
+TEMPLATE_TEST_CASE("datagram of unknown protocol", "", __turner_app_server_test_datagram_transports)
 {
 	network network;
 	host host{network};
