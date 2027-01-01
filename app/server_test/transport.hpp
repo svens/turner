@@ -13,7 +13,7 @@
 #include <pal/net/ip/udp.hpp>
 #include <concepts>
 
-namespace turner::server_test
+namespace turner::app_server_test
 {
 
 /// Transport over \a Protocol on loopback address of type \a Address
@@ -60,4 +60,4 @@ using tcp_v4 = basic_transport<pal::net::ip::tcp, pal::net::ip::address_v4>;
 /// TCP over IPv6
 using tcp_v6 = basic_transport<pal::net::ip::tcp, pal::net::ip::address_v6>;
 
-} // namespace turner::server_test
+} // namespace turner::app_server_test

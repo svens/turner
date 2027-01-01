@@ -16,7 +16,7 @@
 #include <cstdlib>
 #include <vector>
 
-namespace turner::server_test
+namespace turner::app_server_test
 {
 
 /// Host owning the server and the current time, serving the service endpoints of all transports on \a network
@@ -98,4 +98,4 @@ private:
 	server::client_channel_id &channel_of (std::size_t index);
 };
 
-} // namespace turner::server_test
+} // namespace turner::app_server_test

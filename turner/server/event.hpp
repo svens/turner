@@ -4,8 +4,7 @@
  * \file turner/server/event.hpp
  * Server events: action verbs, and per input its argument struct with its result type nested in it
  *
- * Bytes of an action refer to a buffer passed to the input or to storage of the server and stay valid until the next
- * input.
+ * Bytes of an action refer to a buffer passed to the input, or to constant data with static storage duration.
  */
 
 #include <turner/server/id.hpp>
@@ -108,7 +107,7 @@ struct service_stream_data
 		std::size_t size;
 	};
 
-	/// The server needs more bytes before the next stream data input
+	/// The server needs more bytes before the next stream data input. The action is always server::ignore.
 	struct need_more
 	{
 		/// Number of bytes needed from the start of \a received, those already received included

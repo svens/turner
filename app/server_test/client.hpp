@@ -14,7 +14,7 @@
 #include <span>
 #include <utility>
 
-namespace turner::server_test
+namespace turner::app_server_test
 {
 
 /// Client sending raw bytes over \a Transport to the host's service endpoint
@@ -109,4 +109,4 @@ private:
 	bool closed_by_client_ = false;
 };
 
-} // namespace turner::server_test
+} // namespace turner::app_server_test

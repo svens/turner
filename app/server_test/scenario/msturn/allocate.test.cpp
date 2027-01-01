@@ -11,18 +11,18 @@
 namespace
 {
 
-using turner::server_test::check_ignored;
-using turner::server_test::client;
-using turner::server_test::host;
-using turner::server_test::network;
-using turner::server_test::tcp_v4;
-using turner::server_test::tcp_v6;
-using turner::server_test::to_wire;
-using turner::server_test::udp_v4;
-using turner::server_test::udp_v6;
+using turner::app_server_test::check_ignored;
+using turner::app_server_test::client;
+using turner::app_server_test::host;
+using turner::app_server_test::network;
+using turner::app_server_test::tcp_v4;
+using turner::app_server_test::tcp_v6;
+using turner::app_server_test::to_wire;
+using turner::app_server_test::udp_v4;
+using turner::app_server_test::udp_v6;
 using turner_test::msturn_message::allocate_request;
 
-TEMPLATE_TEST_CASE("MS-TURN request from a new client", "", __turner_server_test_transports)
+TEMPLATE_TEST_CASE("MS-TURN request from a new client", "", __turner_app_server_test_transports)
 {
 	network network;
 	host host{network};

@@ -24,11 +24,11 @@
 #include <variant>
 #include <vector>
 
-#define __turner_server_test_transports udp_v4, udp_v6, tcp_v4, tcp_v6
-#define __turner_server_test_datagram_transports udp_v4, udp_v6
-#define __turner_server_test_stream_transports tcp_v4, tcp_v6
+#define __turner_app_server_test_transports udp_v4, udp_v6, tcp_v4, tcp_v6
+#define __turner_app_server_test_datagram_transports udp_v4, udp_v6
+#define __turner_app_server_test_stream_transports tcp_v4, tcp_v6
 
-namespace turner::server_test
+namespace turner::app_server_test
 {
 
 inline constexpr std::uint16_t unknown_attributes[]{0x0024, 0x0025};
@@ -142,4 +142,4 @@ void check_ignored (const host &host, client<Transport> &client)
 	}
 }
 
-} // namespace turner::server_test
+} // namespace turner::app_server_test

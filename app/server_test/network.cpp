@@ -3,7 +3,7 @@
 #include <limits>
 #include <utility>
 
-namespace turner::server_test
+namespace turner::app_server_test
 {
 
 pal::net::ip::port_type network::next_remote_port () noexcept
@@ -89,4 +89,4 @@ std::optional<network::event> network::take (std::span<const pal::net::ip::udp::
 	return std::nullopt;
 }
 
-} // namespace turner::server_test
+} // namespace turner::app_server_test

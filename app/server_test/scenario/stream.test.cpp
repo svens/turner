@@ -21,23 +21,23 @@
 namespace
 {
 
+using turner::app_server_test::client;
+using turner::app_server_test::consumed;
+using turner::app_server_test::host;
+using turner::app_server_test::need_more;
+using turner::app_server_test::network;
+using turner::app_server_test::opened;
+using turner::app_server_test::static_config;
+using turner::app_server_test::tcp_v4;
+using turner::app_server_test::tcp_v6;
 using turner::server::client_channel_id;
 using turner::server::close;
 using turner::server::service_stream_opened;
-using turner::server_test::client;
-using turner::server_test::consumed;
-using turner::server_test::host;
-using turner::server_test::need_more;
-using turner::server_test::network;
-using turner::server_test::opened;
-using turner::server_test::static_config;
-using turner::server_test::tcp_v4;
-using turner::server_test::tcp_v6;
 using turner_test::msturn_message::pseudo_tls_client_hello;
 
 const std::span<const std::byte> stun_request{turner_test::rfc5769::request};
 
-TEMPLATE_TEST_CASE("stream of unknown protocol", "", __turner_server_test_stream_transports)
+TEMPLATE_TEST_CASE("stream of unknown protocol", "", __turner_app_server_test_stream_transports)
 {
 	network network;
 	host host{network};
@@ -78,8 +78,8 @@ TEMPLATE_TEST_CASE("stream of unknown protocol", "", __turner_server_test_stream
 		WHEN("two new clients connect")
 		{
 			host.clear_recordings();
-			turner::server_test::client<TestType> first{network};
-			turner::server_test::client<TestType> second{network};
+			turner::app_server_test::client<TestType> first{network};
+			turner::app_server_test::client<TestType> second{network};
 			first.send_bytes(stun_request);
 			second.send_bytes(stun_request);
 			host.run();
@@ -92,7 +92,7 @@ TEMPLATE_TEST_CASE("stream of unknown protocol", "", __turner_server_test_stream
 	}
 }
 
-TEMPLATE_TEST_CASE("pseudo-TLS", "", __turner_server_test_stream_transports)
+TEMPLATE_TEST_CASE("pseudo-TLS", "", __turner_app_server_test_stream_transports)
 {
 	network network;
 	host host{network};
@@ -114,7 +114,7 @@ TEMPLATE_TEST_CASE("pseudo-TLS", "", __turner_server_test_stream_transports)
 	}
 }
 
-TEMPLATE_TEST_CASE("STUN request split before its cookie ends", "", __turner_server_test_stream_transports)
+TEMPLATE_TEST_CASE("STUN request split before its cookie ends", "", __turner_app_server_test_stream_transports)
 {
 	network network;
 	host host{network};
@@ -148,7 +148,7 @@ TEMPLATE_TEST_CASE("STUN request split before its cookie ends", "", __turner_ser
 	}
 }
 
-TEMPLATE_TEST_CASE("client closes its stream", "", __turner_server_test_stream_transports)
+TEMPLATE_TEST_CASE("client closes its stream", "", __turner_app_server_test_stream_transports)
 {
 	network network;
 	host host{network};
@@ -172,7 +172,7 @@ TEMPLATE_TEST_CASE("client closes its stream", "", __turner_server_test_stream_t
 			AND_WHEN("a new client connects")
 			{
 				host.clear_recordings();
-				turner::server_test::client<TestType> next{network};
+				turner::app_server_test::client<TestType> next{network};
 				next.send_bytes(stun_request);
 				host.run();
 
@@ -187,7 +187,7 @@ TEMPLATE_TEST_CASE("client closes its stream", "", __turner_server_test_stream_t
 	}
 }
 
-TEMPLATE_TEST_CASE("client channels at their maximum", "", __turner_server_test_stream_transports)
+TEMPLATE_TEST_CASE("client channels at their maximum", "", __turner_app_server_test_stream_transports)
 {
 	network network;
 	host host{network};

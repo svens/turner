@@ -9,7 +9,7 @@
 #include <chrono>
 #include <cstdint>
 
-namespace turner::server_test
+namespace turner::app_server_test
 {
 
 /// Clock types without now(): time enters the server only from the host
@@ -38,4 +38,4 @@ struct static_config: server::static_config
 	static constexpr uint16_t max_client_channels = 3;
 };
 
-} // namespace turner::server_test
+} // namespace turner::app_server_test

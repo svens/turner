@@ -9,9 +9,9 @@
 namespace
 {
 
-using turner::server_test::network;
-using turner::server_test::tcp_v4;
-using turner::server_test::udp_v4;
+using turner::app_server_test::network;
+using turner::app_server_test::tcp_v4;
+using turner::app_server_test::udp_v4;
 
 template <typename Event>
 Event taken (const std::optional<network::event> &item)

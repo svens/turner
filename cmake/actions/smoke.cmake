@@ -35,20 +35,17 @@ if(result)
     message(FATAL_ERROR "Build failed")
 endif()
 
-execute_process(
-    COMMAND "${build_dir}/turner-test${exe_suffix}" --skip-benchmarks
-    WORKING_DIRECTORY "${build_dir}"
-    RESULT_VARIABLE result
-)
-if(result)
-    message(FATAL_ERROR "Tests failed")
-endif()
+function(run_test name)
+    execute_process(
+        COMMAND "${build_dir}/${name}${exe_suffix}" ${ARGN}
+        WORKING_DIRECTORY "${build_dir}"
+        RESULT_VARIABLE result
+    )
+    if(result)
+        message(FATAL_ERROR "${name} failed")
+    endif()
+endfunction()
 
-execute_process(
-    COMMAND "${build_dir}/turner-server_test${exe_suffix}" --skip-benchmarks
-    WORKING_DIRECTORY "${build_dir}"
-    RESULT_VARIABLE result
-)
-if(result)
-    message(FATAL_ERROR "Server tests failed")
-endif()
+run_test(turner-test --skip-benchmarks)
+run_test(turner-server_test --skip-benchmarks)
+run_test(turner-server_e2e --quick --trace)
